@@ -1,8 +1,9 @@
 # Study Mate AI
 
-Ứng dụng học tập với Next.js ở frontend, Express REST API ở backend, MongoDB
-để lưu hội thoại và Ollama chạy mô hình AI trực tiếp trên laptop. Backend chỉ
-gọi Ollama local; không tích hợp API AI bên ngoài.
+Ứng dụng giúp sinh viên lưu ghi chú theo môn học, tóm tắt bài học bằng AI và
+làm quiz 5 câu do AI tạo. Next.js ở frontend, Express REST API ở backend,
+MongoDB lưu dữ liệu và Ollama chạy mô hình AI trực tiếp trên laptop. Backend
+chỉ gọi Ollama local; không tích hợp API AI bên ngoài.
 
 ```text
 Trình duyệt → Next.js (Vercel) → HTTPS tunnel → Express → MongoDB
@@ -25,11 +26,13 @@ Yêu cầu Node.js 20.19+, npm và Docker Compose.
    docker compose exec ollama ollama pull qwen2.5:3b
    ```
 
-3. Trong terminal thứ nhất, tạo `BE/.env` từ `BE/.env.example`, rồi chạy:
+3. Trong terminal thứ nhất, tạo `BE/.env` từ `BE/.env.example`, rồi chạy
+   (`npm run seed` tạo 2 môn, 4 ghi chú và 1 quiz mẫu; lệnh này xóa dữ liệu cũ):
 
    ```sh
    cd BE
    npm install
+   npm run seed
    npm run dev
    ```
 
@@ -41,7 +44,23 @@ Yêu cầu Node.js 20.19+, npm và Docker Compose.
    npm run dev
    ```
 
-Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4000.
+Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4000/api/v1.
+
+## API (`/api/v1`)
+
+| Phương thức | Đường dẫn | Mô tả |
+| --- | --- | --- |
+| GET, POST | `/subjects` | Danh sách / tạo môn học |
+| PUT, DELETE | `/subjects/:id` | Sửa / xóa môn học (409 `SUBJECT_IN_USE` nếu còn ghi chú) |
+| GET, POST | `/notes` | Danh sách (`subjectId`, `q`, `page`, `limit`) / tạo ghi chú |
+| GET, PUT, DELETE | `/notes/:id` | Chi tiết / sửa / xóa ghi chú (xóa kèm quiz) |
+| POST | `/notes/:id/summary` | Tạo lại tóm tắt AI |
+| POST | `/notes/:id/quizzes` | Tạo quiz 5 câu bằng AI |
+| GET | `/quizzes?noteId=` | Lịch sử quiz của ghi chú |
+| GET | `/quizzes/:id` | Chi tiết quiz (không có đáp án) |
+| POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |
+
+Thành công trả `{"data": ...}`, lỗi trả `{"error": {"code", "message", "details"}}`.
 Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đầu tiên cần mô hình
 đã được tải vào Ollama.
 

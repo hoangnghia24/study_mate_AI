@@ -1,65 +1,50 @@
 import cors from "cors";
 import express from "express";
 import mongoose from "mongoose";
+import { AiError } from "./ai/index.js";
 import { config } from "./config.js";
-import { ChatMessage } from "./models/ChatMessage.js";
-import {
-  generateStudyReply,
-  OllamaServiceError,
-} from "./services/ollama.js";
+import { notesRouter } from "./routes/notes.js";
+import { quizzesRouter } from "./routes/quizzes.js";
+import { subjectsRouter } from "./routes/subjects.js";
+import { ApiError } from "./utils/http.js";
 
 export const app = express();
 
 app.use(cors({ origin: config.frontendOrigins }));
-app.use(express.json({ limit: "10kb" }));
+app.use(express.json({ limit: "100kb" }));
 
-app.get("/api/health", (_req, res) => {
-  const databaseConnected = mongoose.connection.readyState === 1;
-  res.status(databaseConnected ? 200 : 503).json({
-    status: databaseConnected ? "ok" : "degraded",
-    database: databaseConnected ? "connected" : "disconnected",
+app.get("/api/v1/health", (_req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  res.status(connected ? 200 : 503).json({
+    data: { status: connected ? "ok" : "degraded", database: connected ? "connected" : "disconnected" },
   });
 });
 
-app.post("/api/chat", async (req, res) => {
-  const message: unknown = req.body?.message;
-  if (typeof message !== "string" || message.trim().length === 0) {
-    res.status(400).json({ error: "message phải là chuỗi không được để trống." });
-    return;
-  }
-  if (message.trim().length > 4000) {
-    res.status(400).json({ error: "message không được vượt quá 4000 ký tự." });
-    return;
-  }
+app.use("/api/v1/subjects", subjectsRouter);
+app.use("/api/v1/notes", notesRouter);
+app.use("/api/v1/quizzes", quizzesRouter);
 
-  const reply = await generateStudyReply(message.trim());
-  const savedMessage = await ChatMessage.create({
-    userMessage: message.trim(),
-    assistantMessage: reply,
-  });
-
-  res.status(201).json({
-    id: savedMessage.id,
-    message: message.trim(),
-    reply,
-    createdAt: savedMessage.createdAt,
-  });
+app.use((_req, res) => {
+  res.status(404).json({ error: { code: "NOT_FOUND", message: "Không tìm thấy đường dẫn.", details: null } });
 });
+
+const aiStatus = { AI_INVALID_OUTPUT: 502, AI_UNAVAILABLE: 503, AI_TIMEOUT: 504 } as const;
 
 app.use(
-  (
-    error: unknown,
-    _req: express.Request,
-    res: express.Response,
-    _next: express.NextFunction,
-  ) => {
-    if (error instanceof OllamaServiceError) {
-      console.error(error.message, error.cause);
-      res.status(502).json({ error: error.message });
+  (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (error instanceof ApiError) {
+      res.status(error.status).json({ error: { code: error.code, message: error.message, details: error.details } });
       return;
     }
-
+    if (error instanceof AiError) {
+      res.status(aiStatus[error.code]).json({ error: { code: error.code, message: error.message, details: null } });
+      return;
+    }
+    if (error instanceof SyntaxError) {
+      res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "JSON không hợp lệ.", details: null } });
+      return;
+    }
     console.error("API request failed:", error);
-    res.status(500).json({ error: "Đã xảy ra lỗi phía máy chủ." });
+    res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Đã xảy ra lỗi phía máy chủ.", details: null } });
   },
 );
