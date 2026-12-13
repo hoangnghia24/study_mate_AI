@@ -1,0 +1,146 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { SubjectBadge } from "@/components/SubjectBadge";
+import { useSubjects } from "@/components/SubjectsProvider";
+import { api, errorText, formatDate, ListMeta, Note } from "@/lib/api";
+
+const LIMIT = 6;
+
+function NotesList() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const subjectId = params.get("subjectId") ?? "";
+  const { subjects, findSubject } = useSubjects();
+
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [meta, setMeta] = useState<ListMeta>({ page: 1, limit: LIMIT, total: 0 });
+  const [loadedKey, setLoadedKey] = useState("");
+  const [error, setError] = useState("");
+
+  // Debounce 300 ms cho ô tìm kiếm.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQ(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const query = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
+    if (subjectId) query.set("subjectId", subjectId);
+    if (q) query.set("q", q);
+    let cancelled = false;
+    api<Note[]>(`/notes?${query}`)
+      .then((res) => {
+        if (cancelled) return;
+        setNotes(res.data);
+        setMeta(res.meta!);
+        setError("");
+      })
+      .catch((e) => !cancelled && setError(errorText(e)))
+      .finally(() => !cancelled && setLoadedKey(String(query)));
+    return () => {
+      cancelled = true;
+    };
+  }, [subjectId, q, page]);
+
+  const currentKey = new URLSearchParams({ page: String(page), limit: String(LIMIT), ...(subjectId && { subjectId }), ...(q && { q }) }).toString();
+  const loading = loadedKey !== currentKey;
+  const totalPages = Math.max(1, Math.ceil(meta.total / meta.limit));
+
+  return (
+    <div>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold">Ghi chú của bạn</h1>
+          <p className="mt-1 text-sm text-muted">Lưu kiến thức, tóm tắt bằng AI và ôn tập theo cách của bạn.</p>
+        </div>
+        <Link href="/notes/new" className="btn-primary">+ Tạo ghi chú</Link>
+      </div>
+
+      <div className="mb-6 flex items-center justify-between rounded-xl bg-primary-soft p-6">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">Học thông minh hơn</p>
+          <p className="mt-1 text-xl font-bold">Biến ghi chú thành kiến thức.</p>
+          <p className="mt-1 text-sm text-muted">Tóm tắt ý chính và luyện tập với quiz 5 câu từ chính bài học.</p>
+        </div>
+        <span className="hidden text-4xl sm:block">📘✨</span>
+      </div>
+
+      <div className="mb-4 flex flex-wrap gap-3">
+        <input
+          className="input max-w-sm flex-1"
+          placeholder="🔍 Tìm tiêu đề hoặc nội dung ghi chú..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          className="input w-48"
+          value={subjectId}
+          onChange={(e) => {
+            setPage(1);
+            router.push(e.target.value ? `/notes?subjectId=${e.target.value}` : "/notes");
+          }}
+        >
+          <option value="">Tất cả môn học</option>
+          {subjects.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      </div>
+
+      <p className="mb-3 text-sm font-semibold">{meta.total} ghi chú</p>
+
+      {error && <p className="card mb-4 border-danger/30 bg-red-50 p-4 text-sm text-danger">{error}</p>}
+      {loading && <p className="text-sm text-muted">Đang tải ghi chú...</p>}
+      {!loading && !error && notes.length === 0 && (
+        <div className="card p-10 text-center">
+          <p className="font-semibold">{q || subjectId ? "Không tìm thấy ghi chú phù hợp" : "Chưa có ghi chú nào"}</p>
+          <p className="mt-1 text-sm text-muted">Hãy tạo ghi chú đầu tiên để bắt đầu học cùng AI.</p>
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {notes.map((note) => (
+          <Link key={note.id} href={`/notes/${note.id}`} className="card flex flex-col p-4 transition hover:shadow-md">
+            <div className="mb-2"><SubjectBadge subject={findSubject(note.subjectId)} /></div>
+            <h3 className="mb-2 font-semibold">{note.title}</h3>
+            <p className="mb-4 line-clamp-2 flex-1 text-sm text-muted">{note.content}</p>
+            <div className="flex items-center justify-between text-xs text-muted">
+              <span>🕒 {formatDate(note.updatedAt)}</span>
+              {note.aiSummary && <span className="text-violet" title="Đã có tóm tắt AI">✨</span>}
+            </div>
+          </Link>
+        ))}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="mt-6 flex items-center justify-between">
+          <span className="text-xs text-muted">Trang {meta.page} / {totalPages}</span>
+          <div className="flex gap-2">
+            <button className="btn-outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trước</button>
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
+              <button key={n} className={n === page ? "btn-primary" : "btn-outline"} onClick={() => setPage(n)}>{n}</button>
+            ))}
+            <button className="btn-outline" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Sau</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function NotesPage() {
+  return (
+    <Suspense>
+      <NotesList />
+    </Suspense>
+  );
+}

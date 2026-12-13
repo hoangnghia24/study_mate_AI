@@ -1,0 +1,160 @@
+/**
+ * Module AI (mục 7): backend chỉ gọi summarizeNote và generateQuiz.
+ * Gọi Ollama local qua HTTP với structured output (format = JSON schema).
+ */
+import { config } from "../config.js";
+
+export type AiErrorCode = "AI_INVALID_OUTPUT" | "AI_UNAVAILABLE" | "AI_TIMEOUT";
+
+export class AiError extends Error {
+  constructor(public code: AiErrorCode, message: string) {
+    super(message);
+  }
+}
+
+export type QuizQuestion = {
+  question: string;
+  options: { key: string; text: string }[];
+  correctKey: string;
+  explanation: string;
+};
+
+const KEYS = ["A", "B", "C", "D"];
+
+const summarySchema = {
+  type: "object",
+  properties: {
+    points: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 7 },
+  },
+  required: ["points"],
+};
+
+const quizSchema = {
+  type: "object",
+  properties: {
+    questions: {
+      type: "array",
+      minItems: 5,
+      maxItems: 5,
+      items: {
+        type: "object",
+        properties: {
+          question: { type: "string" },
+          options: {
+            type: "array",
+            minItems: 4,
+            maxItems: 4,
+            items: {
+              type: "object",
+              properties: { key: { type: "string", enum: KEYS }, text: { type: "string" } },
+              required: ["key", "text"],
+            },
+          },
+          correctKey: { type: "string", enum: KEYS },
+          explanation: { type: "string" },
+        },
+        required: ["question", "options", "correctKey", "explanation"],
+      },
+    },
+  },
+  required: ["questions"],
+};
+
+async function callOllama(system: string, content: string, format: object): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(new URL("/api/chat", config.ollamaBaseUrl), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(120_000),
+      body: JSON.stringify({
+        model: config.ollamaModel,
+        stream: false,
+        format,
+        options: { temperature: 0.4 },
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content },
+        ],
+      }),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new AiError("AI_TIMEOUT", "Mô hình local không trả lời trong 120 giây.");
+    }
+    throw new AiError("AI_UNAVAILABLE", "Không kết nối được Ollama local.");
+  }
+  if (!response.ok) {
+    throw new AiError("AI_UNAVAILABLE", `Ollama trả về HTTP ${response.status}. Kiểm tra model đã tải chưa.`);
+  }
+  const body = (await response.json()) as { message?: { content?: string } };
+  try {
+    return JSON.parse(body.message?.content ?? "");
+  } catch {
+    return null;
+  }
+}
+
+/** Gọi AI, kiểm tra kết quả; sai định dạng thì thử lại 1 lần (mục 7.4). */
+async function withRetry<T>(run: () => Promise<unknown>, validate: (raw: unknown) => T | null): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = validate(await run());
+    if (result) return result;
+  }
+  throw new AiError("AI_INVALID_OUTPUT", "Mô hình trả về sai định dạng sau khi thử lại.");
+}
+
+const isText = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0;
+
+export function validateSummary(raw: unknown): string[] | null {
+  const points = (raw as { points?: unknown })?.points;
+  if (!Array.isArray(points) || points.length < 3 || points.length > 7) return null;
+  if (!points.every(isText)) return null;
+  return points.map((p: string) => p.trim());
+}
+
+export function validateQuiz(raw: unknown): QuizQuestion[] | null {
+  const questions = (raw as { questions?: unknown })?.questions;
+  if (!Array.isArray(questions) || questions.length !== 5) return null;
+  const seen = new Set<string>();
+  for (const q of questions as QuizQuestion[]) {
+    if (!isText(q?.question) || seen.has(q.question.trim().toLowerCase())) return null;
+    seen.add(q.question.trim().toLowerCase());
+    if (!Array.isArray(q.options) || q.options.length !== 4) return null;
+    const keys = q.options.map((o) => o?.key).join("");
+    if (keys !== "ABCD" || !q.options.every((o) => isText(o.text))) return null;
+    if (!KEYS.includes(q.correctKey) || !isText(q.explanation)) return null;
+  }
+  return questions as QuizQuestion[];
+}
+
+export async function summarizeNote(content: string) {
+  const points = await withRetry(
+    () =>
+      callOllama(
+        "Bạn tóm tắt ghi chú học tập. Chỉ dùng nội dung ghi chú, không thêm kiến thức ngoài. " +
+          "Trả về JSON {\"points\": [...]} gồm 3 đến 7 câu ngắn, viết bằng đúng ngôn ngữ của ghi chú.",
+        content,
+        summarySchema,
+      ),
+    validateSummary,
+  );
+  return { points, model: config.ollamaModel };
+}
+
+export async function generateQuiz(content: string) {
+  const questions = await withRetry(
+    () =>
+      callOllama(
+        "Bạn tạo đúng 5 câu hỏi trắc nghiệm từ ghi chú học tập. Chỉ dùng nội dung ghi chú. " +
+          "Mỗi câu có đúng 4 lựa chọn với key A, B, C, D; correctKey là một trong A-D, đặt ở vị trí ngẫu nhiên. " +
+          "Phương án sai hợp lý nhưng rõ ràng sai. Không lộ đáp án trong câu hỏi, không trùng câu hỏi. " +
+          "explanation dài 1-2 câu. Viết bằng đúng ngôn ngữ của ghi chú.",
+        content,
+        quizSchema,
+      ),
+    validateQuiz,
+  );
+  return { questions, model: config.ollamaModel };
+}
