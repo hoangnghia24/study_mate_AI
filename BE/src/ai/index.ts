@@ -60,7 +60,21 @@ const quizSchema = {
   required: ["questions"],
 };
 
-async function callOllama(system: string, content: string, format: object): Promise<unknown> {
+const keyPointsSchema = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    points: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 15 },
+  },
+  required: ["title", "points"],
+};
+
+async function callOllama(
+  system: string,
+  content: string,
+  format: object,
+  numCtx?: number,
+): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(new URL("/api/chat", config.ollamaBaseUrl), {
@@ -70,8 +84,11 @@ async function callOllama(system: string, content: string, format: object): Prom
       body: JSON.stringify({
         model: config.ollamaModel,
         stream: false,
+        // Tắt chế độ "thinking" của model như qwen3.x: nhanh hơn và JSON ổn định hơn.
+        think: false,
         format,
-        options: { temperature: 0.4 },
+        // num_ctx lớn hơn khi đọc PDF dài, để model không bị cắt mất nội dung.
+        options: { temperature: 0.4, ...(numCtx && { num_ctx: numCtx }) },
         messages: [
           { role: "system", content: system },
           { role: "user", content },
@@ -157,4 +174,30 @@ export async function generateQuiz(content: string) {
     validateQuiz,
   );
   return { questions, model: config.ollamaModel };
+}
+
+export function validateKeyPoints(raw: unknown): { title: string; points: string[] } | null {
+  const { title, points } = (raw ?? {}) as { title?: unknown; points?: unknown };
+  if (!isText(title) || !Array.isArray(points) || points.length < 3 || points.length > 15) return null;
+  if (!points.every(isText)) return null;
+  return { title: title.trim().slice(0, 150), points: points.map((p: string) => p.trim()) };
+}
+
+/** Đọc văn bản trích từ PDF, trả về tiêu đề và các ý chính để lưu thành ghi chú. */
+export async function extractKeyPoints(text: string) {
+  const result = await withRetry(
+    () =>
+      callOllama(
+        "Bạn là trợ lý học tập. Đọc tài liệu được trích từ file PDF và rút ra kiến thức quan trọng. " +
+          "Chỉ dùng nội dung tài liệu, không thêm kiến thức ngoài. " +
+          "Trả về JSON {\"title\": \"...\", \"points\": [...]}: title là tiêu đề ngắn cho tài liệu, " +
+          "points gồm 5 đến 12 ý chính, mỗi ý 1-2 câu đầy đủ, rõ ràng, theo thứ tự trong tài liệu. " +
+          "Viết bằng đúng ngôn ngữ của tài liệu.",
+        text,
+        keyPointsSchema,
+        16384,
+      ),
+    validateKeyPoints,
+  );
+  return { ...result, model: config.ollamaModel };
 }
