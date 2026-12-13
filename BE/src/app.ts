@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import mongoose from "mongoose";
+import multer from "multer";
 import { AiError } from "./ai/index.js";
 import { config } from "./config.js";
 import { notesRouter } from "./routes/notes.js";
@@ -38,6 +39,11 @@ app.use(
     }
     if (error instanceof AiError) {
       res.status(aiStatus[error.code]).json({ error: { code: error.code, message: error.message, details: null } });
+      return;
+    }
+    if (error instanceof multer.MulterError) {
+      const message = error.code === "LIMIT_FILE_SIZE" ? "File PDF tối đa 10 MB." : "File tải lên không hợp lệ.";
+      res.status(400).json({ error: { code: "VALIDATION_ERROR", message, details: { file: message } } });
       return;
     }
     if (error instanceof SyntaxError) {

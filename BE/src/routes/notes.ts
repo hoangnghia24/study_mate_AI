@@ -1,5 +1,7 @@
 import { Router } from "express";
-import { generateQuiz, summarizeNote } from "../ai/index.js";
+import multer from "multer";
+import { PDFParse } from "pdf-parse";
+import { extractKeyPoints, generateQuiz, summarizeNote } from "../ai/index.js";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
@@ -67,6 +69,63 @@ notesRouter.get("/", async (req, res) => {
 
 notesRouter.post("/", async (req, res) => {
   const note = await Note.create(await readNoteBody(req.body));
+  res.status(201).json({ data: noteJson(note) });
+});
+
+// Nhận file PDF trong bộ nhớ (tối đa 10 MB), không lưu file xuống đĩa.
+const pdfUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+
+/** Giới hạn độ dài văn bản gửi cho model local để nó đọc kịp và vừa ngữ cảnh. */
+const MAX_PDF_TEXT = 15000;
+
+/**
+ * Tạo ghi chú từ PDF: trích văn bản, AI rút ý chính, lưu ý chính làm nội dung ghi chú.
+ * multipart/form-data: file (PDF), subjectId, title (tùy chọn).
+ */
+notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (req, res) => {
+  const { subjectId, title } = (req.body ?? {}) as Record<string, unknown>;
+  const file = req.file;
+  const errors: Record<string, string> = {};
+  if (!file) errors.file = "Hãy chọn một file PDF.";
+  else if (file.mimetype !== "application/pdf" && !/\.pdf$/i.test(file.originalname)) {
+    errors.file = "Chỉ hỗ trợ file PDF.";
+  }
+  if (typeof subjectId !== "string" || !(await Subject.exists({ _id: subjectId }).catch(() => null))) {
+    errors.subjectId = "Môn học không tồn tại.";
+  }
+  if (Object.keys(errors).length) throw validationError(errors);
+
+  let text = "";
+  const parser = new PDFParse({ data: file!.buffer });
+  try {
+    text = (await parser.getText()).text;
+  } catch {
+    throw validationError({ file: "Không đọc được file PDF (file hỏng hoặc có mật khẩu)." });
+  } finally {
+    await parser.destroy();
+  }
+  // Bỏ dòng đánh số trang "-- 1 of 3 --" mà pdf-parse chèn vào và gộp khoảng trắng thừa.
+  text = text.replace(/^-- \d+ of \d+ --$/gm, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  if (text.length < 50) {
+    throw new ApiError(422, "PDF_NO_TEXT", "PDF không có đủ chữ để phân tích (có thể là file ảnh scan).");
+  }
+
+  const truncated = text.length > MAX_PDF_TEXT;
+  const { title: aiTitle, points, model } = await extractKeyPoints(text.slice(0, MAX_PDF_TEXT));
+  const fileName = Buffer.from(file!.originalname, "latin1").toString("utf8");
+  const content = [
+    `Ý chính rút ra từ file PDF "${fileName}":`,
+    "",
+    ...points.map((point) => `- ${point}`),
+    ...(truncated ? ["", "(Tài liệu dài, AI chỉ đọc khoảng 15.000 ký tự đầu.)"] : []),
+  ].join("\n");
+
+  const note = await Note.create({
+    title: (typeof title === "string" && title.trim() ? title.trim() : aiTitle).slice(0, 150),
+    content,
+    subject: subjectId as string,
+  });
+  console.log(`Imported PDF "${fileName}" (${text.length} chars) with ${model}.`);
   res.status(201).json({ data: noteJson(note) });
 });
 

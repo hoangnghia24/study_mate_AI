@@ -54,6 +54,7 @@ const messages: Record<string, string> = {
   AI_INVALID_OUTPUT: "AI trả về kết quả không hợp lệ. Hãy thử lại.",
   AI_UNAVAILABLE: "AI chưa sẵn sàng (Ollama chưa chạy hoặc chưa tải model).",
   AI_TIMEOUT: "AI phản hồi quá 120 giây. Hãy thử lại.",
+  PDF_NO_TEXT: "PDF không có đủ chữ để phân tích (có thể là file ảnh scan).",
   INTERNAL_ERROR: "Máy chủ gặp lỗi. Hãy thử lại sau.",
   NETWORK_ERROR: "Không kết nối được máy chủ.",
 };
@@ -72,12 +73,14 @@ export async function api<T>(
   path: string,
   options: { method?: string; body?: unknown } = {},
 ): Promise<{ data: T; meta?: ListMeta }> {
+  // FormData (tải file) gửi nguyên, trình duyệt tự đặt Content-Type multipart.
+  const isForm = options.body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(`${baseUrl}/api/v1${path}`, {
       method: options.method ?? "GET",
-      headers: options.body ? { "Content-Type": "application/json" } : undefined,
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      headers: options.body && !isForm ? { "Content-Type": "application/json" } : undefined,
+      body: isForm ? (options.body as FormData) : options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch {
     throw new ApiError("NETWORK_ERROR", messages.NETWORK_ERROR);
