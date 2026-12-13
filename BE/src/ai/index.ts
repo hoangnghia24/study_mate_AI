@@ -70,6 +70,8 @@ async function callOllama(system: string, content: string, format: object): Prom
       body: JSON.stringify({
         model: config.ollamaModel,
         stream: false,
+        // Tắt chế độ "thinking" của model như qwen3.x: nhanh hơn và JSON ổn định hơn.
+        think: false,
         format,
         options: { temperature: 0.4 },
         messages: [
