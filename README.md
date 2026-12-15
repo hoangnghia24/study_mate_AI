@@ -53,6 +53,8 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 | GET, POST | `/subjects` | Danh sách / tạo môn học |
 | PUT, DELETE | `/subjects/:id` | Sửa / xóa môn học (409 `SUBJECT_IN_USE` nếu còn ghi chú) |
 | GET, POST | `/notes` | Danh sách (`subjectId`, `q`, `page`, `limit`) / tạo ghi chú |
+| POST | `/notes/import-pdf` | Tải PDF (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền |
+| GET | `/notes/import-pdf/:jobId` | Tiến độ job (`status`, `progress`, `message`, `noteId` khi xong) |
 | GET, PUT, DELETE | `/notes/:id` | Chi tiết / sửa / xóa ghi chú (xóa kèm quiz) |
 | POST | `/notes/:id/summary` | Tạo lại tóm tắt AI |
 | POST | `/notes/:id/quizzes` | Tạo quiz 5 câu bằng AI |
@@ -63,6 +65,18 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 Thành công trả `{"data": ...}`, lỗi trả `{"error": {"code", "message", "details"}}`.
 Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đầu tiên cần mô hình
 đã được tải vào Ollama.
+
+## PDF nặng
+
+- File PDF lưu tạm xuống đĩa rồi được xử lý nền, mỗi lúc 1 file (tối đa 3 file chờ, quá thì
+  trả 429 `PDF_BUSY`). Frontend hiển thị thanh tiến độ và tự mở ghi chú khi xong.
+- Backend đọc chữ theo lô 5 trang và nhường event loop, nên server vẫn trả lời request khác.
+- Tài liệu được chia thành tối đa `PDF_MAX_PARTS` phần (mặc định 6) rải đều theo số trang,
+  mỗi phần ~8.000 ký tự. AI rút ý chính từng phần rồi gộp lại, nên sách vài trăm trang vẫn
+  được đọc từ đầu tới cuối thay vì chỉ vài trang đầu. Tăng `PDF_MAX_PARTS` để AI đọc kỹ hơn
+  (chậm hơn, mỗi phần thêm 1 lần gọi AI).
+- `PDF_MAX_MB` (mặc định 50) giới hạn dung lượng file. PDF ảnh scan không có chữ sẽ báo
+  `PDF_NO_TEXT`, PDF có mật khẩu báo `PDF_UNREADABLE`.
 
 ## Kiểm tra
 

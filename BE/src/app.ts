@@ -42,7 +42,7 @@ app.use(
       return;
     }
     if (error instanceof multer.MulterError) {
-      const message = error.code === "LIMIT_FILE_SIZE" ? "File PDF tối đa 10 MB." : "File tải lên không hợp lệ.";
+      const message = error.code === "LIMIT_FILE_SIZE" ? `File PDF tối đa ${config.pdfMaxMb} MB.` : "File tải lên không hợp lệ.";
       res.status(400).json({ error: { code: "VALIDATION_ERROR", message, details: { file: message } } });
       return;
     }

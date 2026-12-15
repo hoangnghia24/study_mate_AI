@@ -21,6 +21,9 @@ export type QuizQuestion = {
 
 const KEYS = ["A", "B", "C", "D"];
 
+/** Mỗi lần gọi AI cho PDF được chờ lâu hơn (chạy nền, không giữ request của trình duyệt). */
+const PDF_TIMEOUT_MS = 300_000;
+
 const summarySchema = {
   type: "object",
   properties: {
@@ -74,13 +77,14 @@ async function callOllama(
   content: string,
   format: object,
   numCtx?: number,
+  timeoutMs = 120_000,
 ): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(new URL("/api/chat", config.ollamaBaseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
         model: config.ollamaModel,
         stream: false,
@@ -97,7 +101,7 @@ async function callOllama(
     });
   } catch (error) {
     if (error instanceof Error && error.name === "TimeoutError") {
-      throw new AiError("AI_TIMEOUT", "Mô hình local không trả lời trong 120 giây.");
+      throw new AiError("AI_TIMEOUT", `Mô hình local không trả lời trong ${timeoutMs / 1000} giây.`);
     }
     throw new AiError("AI_UNAVAILABLE", "Không kết nối được Ollama local.");
   }
@@ -196,6 +200,61 @@ export async function extractKeyPoints(text: string) {
         text,
         keyPointsSchema,
         16384,
+        PDF_TIMEOUT_MS,
+      ),
+    validateKeyPoints,
+  );
+  return { ...result, model: config.ollamaModel };
+}
+
+const partPointsSchema = {
+  type: "object",
+  properties: { points: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 } },
+  required: ["points"],
+};
+
+export function validatePartPoints(raw: unknown): string[] | null {
+  const points = (raw as { points?: unknown })?.points;
+  if (!Array.isArray(points) || points.length < 2 || points.length > 8) return null;
+  if (!points.every(isText)) return null;
+  return points.map((p: string) => p.trim());
+}
+
+/** PDF dài: rút ý chính của một phần tài liệu (bước "map"). */
+export async function extractPartPoints(text: string, part: number, totalParts: number) {
+  return withRetry(
+    () =>
+      callOllama(
+        `Bạn là trợ lý học tập. Đây là phần ${part}/${totalParts} của một tài liệu dài trích từ file PDF. ` +
+          "Chỉ dùng nội dung phần này, không thêm kiến thức ngoài. " +
+          "Trả về JSON {\"points\": [...]} gồm 3 đến 6 ý chính quan trọng nhất, mỗi ý 1-2 câu đầy đủ. " +
+          "Viết bằng đúng ngôn ngữ của tài liệu.",
+        text,
+        partPointsSchema,
+        8192,
+        PDF_TIMEOUT_MS,
+      ),
+    validatePartPoints,
+  );
+}
+
+/** PDF dài: gộp ý chính của các phần thành tiêu đề + ý chính cho cả tài liệu (bước "reduce"). */
+export async function mergeKeyPoints(parts: string[][]) {
+  const input = parts
+    .map((points, i) => `Phần ${i + 1}:\n${points.map((p) => `- ${p}`).join("\n")}`)
+    .join("\n\n");
+  const result = await withRetry(
+    () =>
+      callOllama(
+        "Bạn là trợ lý học tập. Dưới đây là các ý chính đã rút ra từ từng phần của một tài liệu dài. " +
+          "Hãy gộp lại thành bức tranh tổng thể: bỏ ý trùng lặp, giữ kiến thức quan trọng nhất. " +
+          "Trả về JSON {\"title\": \"...\", \"points\": [...]}: title là tiêu đề ngắn cho tài liệu, " +
+          "points gồm 5 đến 12 ý chính, mỗi ý 1-2 câu, theo thứ tự trong tài liệu. " +
+          "Viết bằng đúng ngôn ngữ của các ý chính.",
+        input,
+        keyPointsSchema,
+        8192,
+        PDF_TIMEOUT_MS,
       ),
     validateKeyPoints,
   );

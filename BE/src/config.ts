@@ -26,6 +26,12 @@ if (frontendOrigins.length === 0) {
   throw new Error("FRONTEND_ORIGIN must contain at least one origin");
 }
 
+function getPositiveInt(name: string, fallback: number): number {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a positive integer`);
+  return value;
+}
+
 export const config = {
   port: getPort(process.env.PORT),
   mongoUri:
@@ -33,4 +39,7 @@ export const config = {
   frontendOrigins,
   ollamaBaseUrl: getLocalOllamaUrl(process.env.OLLAMA_BASE_URL),
   ollamaModel: process.env.OLLAMA_MODEL ?? "qwen2.5:3b",
+  // PDF nặng: dung lượng tối đa (MB) và số phần tối đa AI đọc (mỗi phần ~1 lần gọi AI).
+  pdfMaxMb: getPositiveInt("PDF_MAX_MB", 50),
+  pdfMaxParts: getPositiveInt("PDF_MAX_PARTS", 6),
 };
