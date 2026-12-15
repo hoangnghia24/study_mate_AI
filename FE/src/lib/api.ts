@@ -77,6 +77,8 @@ export type QuizJob = {
   message: string;
   progress: number;
   count: number;
+  /** Số câu thực tế (ít hơn count nếu ghi chú không đủ ý). */
+  created: number;
   quizId: string | null;
   error: { code: string; message: string } | null;
 };

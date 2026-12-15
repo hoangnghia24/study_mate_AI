@@ -519,6 +519,23 @@ describe("Chọn số câu quiz", () => {
     assert.match(ollama.calls[1].content, /KHÔNG được hỏi lại/);
   });
 
+  test("ghi chú hết ý (AI hỏi lặp): dừng sớm, lưu quiz với số câu đã có", async () => {
+    ollama.mode = "repeat";
+    ollama.calls.length = 0;
+    let job = (await user.post(`${V}/notes/${noteId}/quizzes`).send({ count: 30 })).body.data;
+    while (job.status === "running") {
+      await new Promise((r) => setTimeout(r, 20));
+      job = (await user.get(`${V}/notes/quiz-jobs/${job.id}`)).body.data;
+    }
+    ollama.mode = "ok";
+    assert.equal(job.status, "done");
+    assert.equal(job.created, 10);
+    assert.match(job.message, /chỉ đủ ý cho 10 câu/);
+    assert.equal(ollama.calls.length, 3); // lượt 1 có 10 câu, 2 lượt sau toàn câu trùng thì dừng
+    const quiz = (await user.get(`${V}/quizzes/${job.quizId}`)).body.data;
+    assert.equal(quiz.questions.length, 10);
+  });
+
   test("không gửi count thì mặc định 5 câu; count sai trả 400", async () => {
     const def = await user.post(`${V}/notes/${noteId}/quizzes`);
     assert.equal(def.body.data.questions.length, 5);

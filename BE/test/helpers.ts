@@ -7,7 +7,8 @@ import type { AddressInfo } from "node:net";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 
-export type MockMode = "ok" | "invalid" | "down";
+/** "repeat": AI hỏi lặp lại cùng các câu (giống ghi chú ngắn đã hết ý để hỏi). */
+export type MockMode = "ok" | "invalid" | "down" | "repeat";
 export const ollama = { mode: "ok" as MockMode, calls: [] as { system: string; content: string; numCtx?: number }[] };
 
 let questionCounter = 0;
@@ -19,7 +20,7 @@ function fakeAnswer(format: { properties: Record<string, { minItems?: number }> 
     // Trả đúng số câu backend yêu cầu, câu hỏi không trùng giữa các lượt.
     return {
       questions: Array.from({ length: props.questions.minItems ?? 5 }, (_, i) => ({
-        question: `Câu hỏi số ${++questionCounter}?`,
+        question: ollama.mode === "repeat" ? `Câu lặp ${i}?` : `Câu hỏi số ${++questionCounter}?`,
         // Lựa chọn đúng có chữ "Đúng" để test tìm được đáp án sau khi backend xáo thứ tự lựa chọn.
         options: ["A", "B", "C", "D"].map((key) => ({ key, text: key === "ABCD"[i % 4] ? `Đúng ${i}` : `Sai ${key}` })),
         correctKey: "ABCD"[i % 4],

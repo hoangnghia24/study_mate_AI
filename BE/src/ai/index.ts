@@ -204,13 +204,22 @@ export async function summarizeNote(content: string) {
 /**
  * Tạo quiz `count` câu (mặc định 5). Quá 10 câu thì chia nhiều lượt, lượt sau tránh trùng câu đã có.
  * `onProgress(số câu đã có)` được gọi sau mỗi lượt, để job chạy nền báo tiến độ.
+ * `allowFewer`: ghi chú ngắn không đủ ý cho nhiều câu khác nhau (AI hỏi lặp lại), thì dừng sớm và
+ * trả về số câu đã có (ít nhất 5) thay vì báo lỗi sau vài phút chờ. Dùng cho quiz lớn chạy nền.
  */
-export async function generateQuiz(content: string, count = 5, onProgress?: (done: number) => void) {
+export async function generateQuiz(
+  content: string,
+  count = 5,
+  onProgress?: (done: number) => void,
+  allowFewer = false,
+) {
   const questions: QuizQuestion[] = [];
   const seen = new Set<string>();
   // Thêm vài lượt dự phòng nếu AI trả câu trùng với lượt trước.
   const maxRounds = Math.ceil(count / QUIZ_BATCH) + 3;
-  for (let round = 0; round < maxRounds && questions.length < count; round++) {
+  // Số lượt liên tiếp gần như không thêm được câu mới (AI đã hết ý để hỏi).
+  let staleRounds = 0;
+  for (let round = 0; round < maxRounds && questions.length < count && staleRounds < 2; round++) {
     const need = Math.min(QUIZ_BATCH, count - questions.length);
     const avoid = questions.length
       ? "\n\nCác câu hỏi đã có, KHÔNG được hỏi lại hoặc hỏi ý tương tự:\n" + questions.map((q) => `- ${q.question.slice(0, 120)}`).join("\n")
@@ -232,6 +241,7 @@ export async function generateQuiz(content: string, count = 5, onProgress?: (don
         ),
       (raw) => validateQuiz(raw, need),
     );
+    const before = questions.length;
     for (const q of batch) {
       const key = q.question.trim().toLowerCase();
       if (!seen.has(key) && questions.length < count) {
@@ -239,9 +249,10 @@ export async function generateQuiz(content: string, count = 5, onProgress?: (don
         questions.push(q);
       }
     }
+    staleRounds = questions.length - before < Math.min(3, need) ? staleRounds + 1 : 0;
     onProgress?.(questions.length);
   }
-  if (questions.length < count) {
+  if (questions.length < count && !(allowFewer && questions.length >= 5)) {
     throw new AiError("AI_INVALID_OUTPUT", "AI không tạo đủ câu hỏi khác nhau. Hãy giảm số câu hoặc thử lại.");
   }
   return { questions: questions.map(shuffleOptions), model: config.ollamaModel };

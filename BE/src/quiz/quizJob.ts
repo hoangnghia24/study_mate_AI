@@ -20,6 +20,8 @@ export type QuizJob = {
   /** 0–100. */
   progress: number;
   count: number;
+  /** Số câu thực tế tạo được (có thể ít hơn count nếu ghi chú ngắn). */
+  created: number;
   quizId: string | null;
   error: { code: string; message: string } | null;
 };
@@ -44,6 +46,7 @@ export function startQuizJob(input: QuizInput): QuizJob {
     message: `AI đang tạo câu hỏi (0/${input.count})...`,
     progress: 0,
     count: input.count,
+    created: 0,
     quizId: null,
     error: null,
   };
@@ -59,9 +62,13 @@ async function runJob(job: QuizJob, input: QuizInput) {
     const { questions, model } = await generateQuiz(input.content, input.count, (done) => {
       job.progress = Math.round((95 * done) / input.count);
       job.message = `AI đang tạo câu hỏi (${done}/${input.count})...`;
-    });
+    }, true);
     const quiz = await Quiz.create({ note: input.noteId, owner: input.ownerId, questions, model });
-    Object.assign(job, { status: "done", progress: 100, message: "Hoàn tất!", quizId: String(quiz._id) });
+    const message =
+      questions.length < input.count
+        ? `Ghi chú chỉ đủ ý cho ${questions.length} câu hỏi khác nhau, AI đã tạo ${questions.length}/${input.count} câu.`
+        : "Hoàn tất!";
+    Object.assign(job, { status: "done", progress: 100, message, created: questions.length, quizId: String(quiz._id) });
   } catch (error) {
     const known = error instanceof AiError || error instanceof ApiError;
     job.status = "failed";

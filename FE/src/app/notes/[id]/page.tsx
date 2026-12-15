@@ -88,6 +88,7 @@ export default function NoteDetailPage() {
           throw new ApiError(job.error?.code ?? "INTERNAL_ERROR", job.error?.message ?? "Không tạo được quiz.");
         }
         quizId = job.quizId;
+        if (job.created < job.count) toast(job.message, "error");
       }
       router.push(`/quizzes/${quizId}`);
     } catch (e) {
