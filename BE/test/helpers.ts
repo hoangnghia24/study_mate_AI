@@ -17,7 +17,8 @@ function fakeAnswer(format: { properties: Record<string, unknown> }) {
     return {
       questions: Array.from({ length: 5 }, (_, i) => ({
         question: `Câu hỏi số ${i + 1}?`,
-        options: ["A", "B", "C", "D"].map((key) => ({ key, text: `Lựa chọn ${key}` })),
+        // Lựa chọn đúng có chữ "Đúng" để test tìm được đáp án sau khi backend xáo thứ tự lựa chọn.
+        options: ["A", "B", "C", "D"].map((key) => ({ key, text: key === "ABCD"[i % 4] ? `Đúng ${i}` : `Sai ${key}` })),
         correctKey: "ABCD"[i % 4],
         explanation: "Giải thích ngắn.",
       })),

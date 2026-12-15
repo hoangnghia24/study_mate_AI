@@ -88,7 +88,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 41 test: API F1–F5, nhập PDF, validator AI, tìm không dấu
+cd BE && npm test        # 43 test: API F1–F5, nhập PDF, validator AI, tìm không dấu
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

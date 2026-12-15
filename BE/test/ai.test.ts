@@ -1,7 +1,7 @@
 /** Unit test validator đầu ra AI (AI-05): dữ liệu lỗi cố ý phải bị loại. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { validateKeyPoints, validatePartPoints, validateQuiz, validateSummary } from "../src/ai/index.js";
+import { languageRule, shuffleOptions, validateKeyPoints, validatePartPoints, validateQuiz, validateSummary } from "../src/ai/index.js";
 
 const question = (i: number, overrides: Record<string, unknown> = {}) => ({
   question: `Câu ${i}?`,
@@ -73,4 +73,21 @@ describe("validateKeyPoints / validatePartPoints (PDF)", () => {
   test("tiêu đề dài bị cắt còn 150 ký tự", () =>
     assert.equal(validateKeyPoints({ title: "x".repeat(300), points: ["a", "b", "c"] })?.title.length, 150));
   test("phần PDF chỉ có 1 ý", () => assert.equal(validatePartPoints({ points: ["a"] }), null));
+});
+
+describe("Chỉnh prompt sau AI-06", () => {
+  test("đoán ngôn ngữ ghi chú", () => {
+    assert.match(languageRule("Quang hợp diễn ra ở lục lạp của tế bào thực vật."), /tiếng Việt/);
+    assert.match(languageRule("A hash table stores key-value pairs in buckets."), /English/);
+  });
+
+  test("xáo lựa chọn vẫn giữ đúng đáp án", () => {
+    const q = question(1, { correctKey: "B" });
+    const correctText = q.options[1].text;
+    for (let i = 0; i < 20; i++) {
+      const s = shuffleOptions(q);
+      assert.deepEqual(s.options.map((o) => o.key), ["A", "B", "C", "D"]);
+      assert.equal(s.options.find((o) => o.key === s.correctKey)!.text, correctText);
+    }
+  });
 });

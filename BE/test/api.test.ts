@@ -174,8 +174,8 @@ describe("F3–F5 – Tóm tắt, quiz và chấm điểm", () => {
     const fetched = await api.get(`${V}/quizzes/${quiz.id}`);
     assert.doesNotMatch(JSON.stringify(fetched.body), /correctKey|explanation/);
 
-    // Mock đặt đáp án đúng theo thứ tự A, B, C, D, A → trả lời A cho tất cả thì đúng câu 1 và 5.
-    const answers = quiz.questions.map((q: { id: string }) => ({ questionId: q.id, selectedKey: "A" }));
+    // Trả lời đúng câu 1 và 5, sai câu 2–4 (lựa chọn đúng có chữ "Đúng").
+    const answers = quiz.questions.map((q: Question, i: number) => ({ questionId: q.id, selectedKey: pick(q, i === 0 || i === 4) }));
     const submit = await api.post(`${V}/quizzes/${quiz.id}/submit`).send({ answers });
     assert.equal(submit.status, 200);
     assert.equal(submit.body.data.score, 2);
@@ -204,7 +204,7 @@ describe("F3–F5 – Tóm tắt, quiz và chấm điểm", () => {
   test("thống kê tổng quan đếm đúng quiz và điểm", async () => {
     const note = await createNote(subjectId);
     const quiz = (await api.post(`${V}/notes/${note.id}/quizzes`)).body.data;
-    const answers = quiz.questions.map((q: { id: string }, i: number) => ({ questionId: q.id, selectedKey: "ABCD"[i % 4] }));
+    const answers = quiz.questions.map((q: Question) => ({ questionId: q.id, selectedKey: pick(q, true) }));
     await api.post(`${V}/quizzes/${quiz.id}/submit`).send({ answers });
     const stats = await api.get(`${V}/stats`);
     assert.equal(stats.status, 200);
@@ -214,6 +214,10 @@ describe("F3–F5 – Tóm tắt, quiz và chấm điểm", () => {
     assert.equal(stats.body.data.recentAttempts[0].quizId, quiz.id);
   });
 });
+
+type Question = { id: string; options: { key: string; text: string }[] };
+/** Chọn key của lựa chọn đúng (right = true) hoặc một lựa chọn sai. */
+const pick = (q: Question, right: boolean) => q.options.find((o) => o.text.startsWith("Đúng") === right)!.key;
 
 describe("Nhập PDF nặng", () => {
   let subjectId: string;
