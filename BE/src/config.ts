@@ -32,6 +32,11 @@ function getPositiveInt(name: string, fallback: number): number {
   return value;
 }
 
+const jwtSecret = process.env.JWT_SECRET ?? "";
+if (!jwtSecret && process.env.NODE_ENV === "production") {
+  throw new Error("JWT_SECRET is required in production");
+}
+
 export const config = {
   port: getPort(process.env.PORT),
   mongoUri:
@@ -39,7 +44,10 @@ export const config = {
   frontendOrigins,
   ollamaBaseUrl: getLocalOllamaUrl(process.env.OLLAMA_BASE_URL),
   ollamaModel: process.env.OLLAMA_MODEL ?? "qwen2.5:3b",
-  // PDF nặng: dung lượng tối đa (MB) và số phần tối đa AI đọc (mỗi phần ~1 lần gọi AI).
+  // Khóa ký token đăng nhập (JWT). Máy dev không đặt thì dùng khóa mặc định.
+  jwtSecret: jwtSecret || "study-mate-dev-secret",
+  // PDF nặng: dung lượng tối đa (MB) và số phần tối đa AI đọc (mỗi phần ~12.000 ký tự, ~1 lần gọi AI).
+  // 40 phần ≈ 480.000 ký tự: đủ đọc hết PDF ~100–200 trang; sách dài hơn thì đọc 40 đoạn rải đều.
   pdfMaxMb: getPositiveInt("PDF_MAX_MB", 50),
-  pdfMaxParts: getPositiveInt("PDF_MAX_PARTS", 6),
+  pdfMaxParts: getPositiveInt("PDF_MAX_PARTS", 40),
 };

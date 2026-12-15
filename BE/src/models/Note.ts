@@ -2,9 +2,14 @@ import { model, Schema } from "mongoose";
 
 const noteSchema = new Schema(
   {
+    owner: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     title: { type: String, required: true, trim: true, maxlength: 150 },
     content: { type: String, required: true, maxlength: 20000 },
     subject: { type: Schema.Types.ObjectId, ref: "Subject", required: true, index: true },
+    // Người được chia sẻ (chỉ xem và luyện quiz, không sửa/xóa).
+    sharedWith: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [], index: true },
+    // true nếu ghi chú được AI tạo từ file PDF.
+    fromPdf: { type: Boolean, default: false },
     aiSummary: {
       type: new Schema(
         { points: [String], generatedAt: Date, model: String },

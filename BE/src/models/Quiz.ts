@@ -20,6 +20,8 @@ const attemptSchema = new Schema(
 const quizSchema = new Schema(
   {
     note: { type: Schema.Types.ObjectId, ref: "Note", required: true, index: true },
+    // Người tạo quiz (chủ ghi chú hoặc người được chia sẻ); mỗi người chỉ thấy quiz của mình.
+    owner: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     questions: [questionSchema],
     attempts: [attemptSchema],
     model: String,

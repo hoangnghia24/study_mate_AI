@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { Types } from "mongoose";
 import { Quiz } from "../models/Quiz.js";
 import { assertObjectId, notFound, validationError } from "../utils/http.js";
 
@@ -26,9 +27,10 @@ export function publicQuiz(quiz: QuizDoc) {
   };
 }
 
-async function findQuiz(id: string) {
+/** Mỗi người chỉ xem và làm quiz do chính mình tạo. */
+async function findQuiz(id: string, owner: Types.ObjectId) {
   assertObjectId(id, "quiz");
-  const quiz = await Quiz.findById(id);
+  const quiz = await Quiz.findOne({ _id: id, owner });
   if (!quiz) throw notFound("quiz");
   return quiz;
 }
@@ -39,16 +41,16 @@ quizzesRouter.get("/", async (req, res) => {
     throw validationError({ noteId: "noteId là bắt buộc." });
   }
   assertObjectId(noteId, "note");
-  const quizzes = await Quiz.find({ note: noteId }).sort({ createdAt: -1 });
+  const quizzes = await Quiz.find({ note: noteId, owner: req.user!._id }).sort({ createdAt: -1 });
   res.json({ data: quizzes.map(publicQuiz) });
 });
 
 quizzesRouter.get("/:id", async (req, res) => {
-  res.json({ data: publicQuiz(await findQuiz(req.params.id)) });
+  res.json({ data: publicQuiz(await findQuiz(req.params.id, req.user!._id)) });
 });
 
 quizzesRouter.post("/:id/submit", async (req, res) => {
-  const quiz = await findQuiz(req.params.id);
+  const quiz = await findQuiz(req.params.id, req.user!._id);
   const answers: unknown = req.body?.answers;
   const byQuestion = new Map<string, string>();
 

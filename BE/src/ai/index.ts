@@ -23,6 +23,8 @@ const KEYS = ["A", "B", "C", "D"];
 
 /** Mỗi lần gọi AI cho PDF được chờ lâu hơn (chạy nền, không giữ request của trình duyệt). */
 const PDF_TIMEOUT_MS = 300_000;
+/** Mỗi lượt tạo tối đa 10 câu quiz có thể mất hơn 1 phút trên máy yếu. */
+const QUIZ_TIMEOUT_MS = 180_000;
 
 const summarySchema = {
   type: "object",
@@ -32,13 +34,19 @@ const summarySchema = {
   required: ["points"],
 };
 
-const quizSchema = {
+/** Người dùng chọn số câu quiz trong khoảng này (mặc định 5). */
+export const QUIZ_MIN_QUESTIONS = 1;
+export const QUIZ_MAX_QUESTIONS = 30;
+/** Mỗi lần gọi AI tạo tối đa 10 câu: quiz dài được tạo thành nhiều lượt để JSON không bị cắt. */
+const QUIZ_BATCH = 10;
+
+const quizSchema = (count: number) => ({
   type: "object",
   properties: {
     questions: {
       type: "array",
-      minItems: 5,
-      maxItems: 5,
+      minItems: count,
+      maxItems: count,
       items: {
         type: "object",
         properties: {
@@ -61,7 +69,7 @@ const quizSchema = {
     },
   },
   required: ["questions"],
-};
+});
 
 const keyPointsSchema = {
   type: "object",
@@ -135,11 +143,16 @@ export function validateSummary(raw: unknown): string[] | null {
   return points.map((p: string) => p.trim());
 }
 
-export function validateQuiz(raw: unknown): QuizQuestion[] | null {
+/**
+ * Kiểm tra quiz: cần ít nhất `count` câu hợp lệ (thừa thì lấy `count` câu đầu),
+ * mỗi câu 4 lựa chọn A–D, không trùng câu hỏi.
+ */
+export function validateQuiz(raw: unknown, count = 5): QuizQuestion[] | null {
   const questions = (raw as { questions?: unknown })?.questions;
-  if (!Array.isArray(questions) || questions.length !== 5) return null;
+  if (!Array.isArray(questions) || questions.length < count) return null;
+  const picked = (questions as QuizQuestion[]).slice(0, count);
   const seen = new Set<string>();
-  for (const q of questions as QuizQuestion[]) {
+  for (const q of picked) {
     if (!isText(q?.question) || seen.has(q.question.trim().toLowerCase())) return null;
     seen.add(q.question.trim().toLowerCase());
     if (!Array.isArray(q.options) || q.options.length !== 4) return null;
@@ -147,7 +160,7 @@ export function validateQuiz(raw: unknown): QuizQuestion[] | null {
     if (keys !== "ABCD" || !q.options.every((o) => isText(o.text))) return null;
     if (!KEYS.includes(q.correctKey) || !isText(q.explanation)) return null;
   }
-  return questions as QuizQuestion[];
+  return picked;
 }
 
 /** Ghi chú tới 20.000 ký tự: cần ngữ cảnh lớn hơn mặc định 4096 token của Ollama, nếu không JSON bị cắt. */
@@ -188,22 +201,45 @@ export async function summarizeNote(content: string) {
   return { points, model: config.ollamaModel };
 }
 
-export async function generateQuiz(content: string) {
-  const questions = await withRetry(
-    () =>
-      callOllama(
-        "Bạn tạo đúng 5 câu hỏi trắc nghiệm từ ghi chú học tập. Chỉ dùng nội dung ghi chú. " +
-          "Mỗi câu có đúng 4 lựa chọn với key A, B, C, D và chỉ đúng một lựa chọn đúng; correctKey là key của lựa chọn đó. " +
-          "Không dùng câu hỏi phủ định dạng \"KHÔNG\" hay \"NOT\". " +
-          "Phương án sai hợp lý nhưng rõ ràng sai. Không lộ đáp án trong câu hỏi, không trùng câu hỏi. " +
-          "explanation dài 1-2 câu, giải thích bằng nội dung, không nhắc tới chữ cái A, B, C, D. " +
-          languageRule(content),
-        content,
-        quizSchema,
-        NOTE_CTX,
-      ),
-    validateQuiz,
-  );
+/** Tạo quiz `count` câu (mặc định 5). Quá 10 câu thì chia nhiều lượt, lượt sau tránh trùng câu đã có. */
+export async function generateQuiz(content: string, count = 5) {
+  const questions: QuizQuestion[] = [];
+  const seen = new Set<string>();
+  // Thêm 2 lượt dự phòng nếu AI trả câu trùng với lượt trước.
+  const maxRounds = Math.ceil(count / QUIZ_BATCH) + 2;
+  for (let round = 0; round < maxRounds && questions.length < count; round++) {
+    const need = Math.min(QUIZ_BATCH, count - questions.length);
+    const avoid = questions.length
+      ? "\n\nCác câu hỏi đã có, KHÔNG được hỏi lại hoặc hỏi ý tương tự:\n" + questions.map((q) => `- ${q.question}`).join("\n")
+      : "";
+    const batch = await withRetry(
+      () =>
+        callOllama(
+          `Bạn tạo đúng ${need} câu hỏi trắc nghiệm từ ghi chú học tập. Chỉ dùng nội dung ghi chú. ` +
+            "Câu hỏi bao quát nhiều phần khác nhau của ghi chú. " +
+            "Mỗi câu có đúng 4 lựa chọn với key A, B, C, D và chỉ đúng một lựa chọn đúng; correctKey là key của lựa chọn đó. " +
+            "Không dùng câu hỏi phủ định dạng \"KHÔNG\" hay \"NOT\". " +
+            "Phương án sai hợp lý nhưng rõ ràng sai. Không lộ đáp án trong câu hỏi, không trùng câu hỏi. " +
+            "explanation dài 1-2 câu, giải thích bằng nội dung, không nhắc tới chữ cái A, B, C, D. " +
+            languageRule(content),
+          content + avoid,
+          quizSchema(need),
+          NOTE_CTX,
+          QUIZ_TIMEOUT_MS,
+        ),
+      (raw) => validateQuiz(raw, need),
+    );
+    for (const q of batch) {
+      const key = q.question.trim().toLowerCase();
+      if (!seen.has(key) && questions.length < count) {
+        seen.add(key);
+        questions.push(q);
+      }
+    }
+  }
+  if (questions.length < count) {
+    throw new AiError("AI_INVALID_OUTPUT", "AI không tạo đủ câu hỏi khác nhau. Hãy giảm số câu hoặc thử lại.");
+  }
   return { questions: questions.map(shuffleOptions), model: config.ollamaModel };
 }
 
@@ -258,7 +294,29 @@ export async function extractPartPoints(text: string, part: number, totalParts: 
           languageRule(text),
         text,
         partPointsSchema,
-        8192,
+        NOTE_CTX,
+        PDF_TIMEOUT_MS,
+      ),
+    validatePartPoints,
+  );
+}
+
+const listParts = (parts: string[][], label: string) =>
+  parts.map((points, i) => `${label} ${i + 1}:\n${points.map((p) => `- ${p}`).join("\n")}`).join("\n\n");
+
+/** Sách/giáo trình rất dài: gộp ý chính của vài phần liền nhau thành ý chính của một chương (reduce tầng giữa). */
+export async function mergeSectionPoints(parts: string[][]) {
+  const input = listParts(parts, "Đoạn");
+  return withRetry(
+    () =>
+      callOllama(
+        "Bạn là trợ lý học tập. Dưới đây là ý chính của các đoạn liền nhau trong một chương của tài liệu dài. " +
+          "Gộp lại thành ý chính của cả chương: bỏ ý trùng lặp, giữ định nghĩa, công thức, ví dụ quan trọng. " +
+          "Trả về JSON {\"points\": [...]} gồm 4 đến 8 ý, mỗi ý 1-2 câu, theo thứ tự trong tài liệu. " +
+          languageRule(input),
+        input,
+        partPointsSchema,
+        NOTE_CTX,
         PDF_TIMEOUT_MS,
       ),
     validatePartPoints,
@@ -267,9 +325,7 @@ export async function extractPartPoints(text: string, part: number, totalParts: 
 
 /** PDF dài: gộp ý chính của các phần thành tiêu đề + ý chính cho cả tài liệu (bước "reduce"). */
 export async function mergeKeyPoints(parts: string[][]) {
-  const input = parts
-    .map((points, i) => `Phần ${i + 1}:\n${points.map((p) => `- ${p}`).join("\n")}`)
-    .join("\n\n");
+  const input = listParts(parts, "Phần");
   const result = await withRetry(
     () =>
       callOllama(
@@ -280,7 +336,7 @@ export async function mergeKeyPoints(parts: string[][]) {
           languageRule(input),
         input,
         keyPointsSchema,
-        8192,
+        NOTE_CTX,
         PDF_TIMEOUT_MS,
       ),
     validateKeyPoints,

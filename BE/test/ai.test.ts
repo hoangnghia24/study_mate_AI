@@ -17,7 +17,11 @@ describe("validateQuiz", () => {
   test("hợp lệ: 5 câu, 4 lựa chọn A–D", () => assert.ok(validateQuiz(quiz(five()))));
   test("không phải JSON object", () => assert.equal(validateQuiz(null), null));
   test("thiếu câu (4 câu)", () => assert.equal(validateQuiz(quiz(five().slice(1))), null));
-  test("thừa câu (6 câu)", () => assert.equal(validateQuiz(quiz([...five(), question(6)])), null));
+  test("thừa câu (6 câu): lấy 5 câu đầu", () => assert.equal(validateQuiz(quiz([...five(), question(6)]))?.length, 5));
+  test("chọn số câu: 3 câu hợp lệ khi count = 3, thiếu khi count = 10", () => {
+    assert.equal(validateQuiz(quiz(five().slice(0, 3)), 3)?.length, 3);
+    assert.equal(validateQuiz(quiz(five()), 10), null);
+  });
   test("chỉ 3 lựa chọn", () => {
     const qs = five();
     qs[0] = question(1, { options: qs[0].options.slice(0, 3) });
