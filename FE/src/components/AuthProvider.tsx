@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, AuthResult, getToken, LOGGED_OUT_EVENT, setToken, User } from "@/lib/api";
+import { api, AuthResult, getToken, LOGGED_OUT_EVENT, ROLE_CHECK_EVENT, setToken, User } from "@/lib/api";
 
 type AuthContextValue = {
   /** undefined: đang kiểm tra token; null: chưa đăng nhập. */
@@ -37,8 +37,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Backend báo token hết hạn hoặc tài khoản bị khóa → về trang đăng nhập.
   useEffect(() => {
     const onLoggedOut = () => setUser(null);
+    // Quyền bị đổi khi đang đăng nhập (được cấp/bỏ quyền quản trị): tải lại để chuyển đúng giao diện.
+    const onRoleCheck = () => {
+      api<User>("/auth/me").then((res) => setUser((old) => (old?.role === res.data.role ? old : res.data))).catch(() => {});
+    };
     window.addEventListener(LOGGED_OUT_EVENT, onLoggedOut);
-    return () => window.removeEventListener(LOGGED_OUT_EVENT, onLoggedOut);
+    window.addEventListener(ROLE_CHECK_EVENT, onRoleCheck);
+    return () => {
+      window.removeEventListener(LOGGED_OUT_EVENT, onLoggedOut);
+      window.removeEventListener(ROLE_CHECK_EVENT, onRoleCheck);
+    };
   }, []);
 
   const finish = useCallback((result: AuthResult) => {

@@ -79,7 +79,7 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | POST | `/notes/:id/summary` | Tạo lại tóm tắt AI |
 | POST | `/notes/:id/share` | Chia sẻ cho tài khoản khác (`{email}`), chỉ chủ ghi chú |
 | DELETE | `/notes/:id/share/:userId` | Bỏ chia sẻ (chủ ghi chú, hoặc người nhận tự rời) |
-| POST | `/notes/:id/quizzes` | Tạo quiz bằng AI, `{count}` = số câu 1–30 (mặc định 5; trên 10 câu AI tạo nhiều lượt) |
+| POST | `/notes/:id/quizzes` | Tạo quiz bằng AI, `{count}` = số câu 1–100 (mặc định 5; trên 10 câu AI tạo nhiều lượt) |
 | GET | `/quizzes?noteId=` | Lịch sử quiz của ghi chú |
 | GET | `/quizzes/:id` | Chi tiết quiz (không có đáp án) |
 | POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |

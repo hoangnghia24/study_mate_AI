@@ -27,7 +27,7 @@ export default function NoteDetailPage() {
   const [summaryError, setSummaryError] = useState("");
   const [creatingQuiz, setCreatingQuiz] = useState(false);
   const [quizError, setQuizError] = useState("");
-  // Số câu quiz người dùng chọn (1–30, mặc định 5).
+  // Số câu quiz người dùng chọn (1–100, mặc định 5).
   const [questionCount, setQuestionCount] = useState(5);
   const [sharing, setSharing] = useState(false);
 
@@ -167,12 +167,12 @@ export default function NoteDetailPage() {
                 id="question-count"
                 type="number"
                 min={1}
-                max={30}
-                className="input w-20"
+                max={100}
+                className="input w-16 px-2"
                 value={questionCount}
-                onChange={(e) => setQuestionCount(Math.min(30, Math.max(1, Math.round(Number(e.target.value)) || 1)))}
+                onChange={(e) => setQuestionCount(Math.min(100, Math.max(1, Math.round(Number(e.target.value)) || 1)))}
               />
-              {[5, 10, 20].map((n) => (
+              {[10, 20, 50, 100].map((n) => (
                 <button
                   key={n}
                   type="button"
@@ -184,7 +184,10 @@ export default function NoteDetailPage() {
               ))}
             </div>
             {questionCount > 10 && (
-              <p className="mb-3 text-[11px] text-muted">Trên 10 câu AI tạo thành nhiều lượt, có thể mất vài phút.</p>
+              <p className="mb-3 text-[11px] text-muted">
+                AI tạo mỗi lượt 10 câu ({Math.ceil(questionCount / 10)} lượt), có thể mất {questionCount > 30 ? "5–15" : "1–5"} phút.
+                Ghi chú ngắn có thể không đủ ý cho nhiều câu khác nhau.
+              </p>
             )}
             {quizError && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-danger">{quizError}</p>}
             <button onClick={createQuiz} disabled={creatingQuiz} className="btn-primary mt-1 w-full">

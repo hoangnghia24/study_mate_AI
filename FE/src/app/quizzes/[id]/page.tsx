@@ -149,7 +149,7 @@ export default function QuizPage() {
 
         <aside className="card h-fit p-5">
           <h2 className="mb-3 font-semibold">Danh sách câu hỏi</h2>
-          <div className="mb-4 flex flex-wrap gap-2">
+          <div className="mb-4 flex max-h-72 flex-wrap gap-2 overflow-y-auto p-1">
             {quiz.questions.map((q, i) => (
               <button
                 key={q.id}

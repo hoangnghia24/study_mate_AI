@@ -36,7 +36,7 @@ const summarySchema = {
 
 /** Người dùng chọn số câu quiz trong khoảng này (mặc định 5). */
 export const QUIZ_MIN_QUESTIONS = 1;
-export const QUIZ_MAX_QUESTIONS = 30;
+export const QUIZ_MAX_QUESTIONS = 100;
 /** Mỗi lần gọi AI tạo tối đa 10 câu: quiz dài được tạo thành nhiều lượt để JSON không bị cắt. */
 const QUIZ_BATCH = 10;
 
@@ -205,12 +205,12 @@ export async function summarizeNote(content: string) {
 export async function generateQuiz(content: string, count = 5) {
   const questions: QuizQuestion[] = [];
   const seen = new Set<string>();
-  // Thêm 2 lượt dự phòng nếu AI trả câu trùng với lượt trước.
-  const maxRounds = Math.ceil(count / QUIZ_BATCH) + 2;
+  // Thêm vài lượt dự phòng nếu AI trả câu trùng với lượt trước.
+  const maxRounds = Math.ceil(count / QUIZ_BATCH) + 3;
   for (let round = 0; round < maxRounds && questions.length < count; round++) {
     const need = Math.min(QUIZ_BATCH, count - questions.length);
     const avoid = questions.length
-      ? "\n\nCác câu hỏi đã có, KHÔNG được hỏi lại hoặc hỏi ý tương tự:\n" + questions.map((q) => `- ${q.question}`).join("\n")
+      ? "\n\nCác câu hỏi đã có, KHÔNG được hỏi lại hoặc hỏi ý tương tự:\n" + questions.map((q) => `- ${q.question.slice(0, 120)}`).join("\n")
       : "";
     const batch = await withRetry(
       () =>

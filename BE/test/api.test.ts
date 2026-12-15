@@ -476,6 +476,14 @@ describe("Chọn số câu quiz", () => {
     noteId = (await createNote(await createSubject("Quiz nhiều câu"))).id;
   });
 
+  test("tạo quiz 100 câu (10 lượt AI)", async () => {
+    ollama.calls.length = 0;
+    const res = await user.post(`${V}/notes/${noteId}/quizzes`).send({ count: 100 });
+    assert.equal(res.status, 201);
+    assert.equal(new Set(res.body.data.questions.map((q: { question: string }) => q.question)).size, 100);
+    assert.equal(ollama.calls.length, 10);
+  });
+
   test("tạo quiz 3 câu và 25 câu (chia nhiều lượt AI, không trùng câu)", async () => {
     const small = await user.post(`${V}/notes/${noteId}/quizzes`).send({ count: 3 });
     assert.equal(small.body.data.questions.length, 3);
@@ -493,7 +501,7 @@ describe("Chọn số câu quiz", () => {
   test("không gửi count thì mặc định 5 câu; count sai trả 400", async () => {
     const def = await user.post(`${V}/notes/${noteId}/quizzes`);
     assert.equal(def.body.data.questions.length, 5);
-    for (const count of [0, 31, 2.5, "abc"]) {
+    for (const count of [0, 101, 2.5, "abc"]) {
       const res = await user.post(`${V}/notes/${noteId}/quizzes`).send({ count });
       assert.equal(res.status, 400, String(count));
       assert.ok(res.body.error.details.count);

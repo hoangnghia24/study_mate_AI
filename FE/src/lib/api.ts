@@ -157,6 +157,8 @@ export const setToken = (token: string | null) =>
   token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY);
 /** Sự kiện phát ra khi backend trả 401/khóa tài khoản, để AuthProvider đăng xuất. */
 export const LOGGED_OUT_EVENT = "studymate:logged-out";
+/** Phát ra khi backend trả 403 FORBIDDEN (ví dụ admin vừa đổi quyền tài khoản), để tải lại quyền. */
+export const ROLE_CHECK_EVENT = "studymate:role-check";
 
 export async function api<T>(
   path: string,
@@ -189,6 +191,7 @@ export async function api<T>(
       setToken(null);
       window.dispatchEvent(new Event(LOGGED_OUT_EVENT));
     }
+    if (token && code === "FORBIDDEN") window.dispatchEvent(new Event(ROLE_CHECK_EVENT));
     const message =
       code === "VALIDATION_ERROR" ? json.error.message : (messages[code] ?? json?.error?.message);
     throw new ApiError(code, message ?? messages.INTERNAL_ERROR, json?.error?.details ?? null);
