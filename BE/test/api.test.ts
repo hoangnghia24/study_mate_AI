@@ -28,8 +28,13 @@ async function register(name: string, email: string, password = "123456") {
   return res.body.data as { token: string; user: { id: string; role: string } };
 }
 
-// Tài khoản đầu tiên thành admin; các tài khoản sau là người học.
-const adminAccount = await register("Quản trị", "admin@test.vn");
+// Đăng ký trên web luôn là người học; tài khoản quản trị tạo thẳng trong DB (như npm run create-admin).
+// Import sau setup() để config đọc đúng địa chỉ Ollama giả.
+const { User } = await import("../src/models/User.js");
+const { hashPassword } = await import("../src/utils/auth.js");
+await User.create({ name: "Quản trị", email: "admin@test.vn", passwordHash: await hashPassword("admin123"), role: "admin" });
+const adminLogin = await api.post(`${V}/auth/login`).send({ email: "admin@test.vn", password: "admin123" });
+const adminAccount = adminLogin.body.data as { token: string; user: { id: string; role: string } };
 const anAccount = await register("An", "an@test.vn");
 const admin = as(adminAccount.token);
 const user = as(anAccount.token);
@@ -358,9 +363,14 @@ describe("Giới hạn tốc độ AI", () => {
 });
 
 describe("Đăng ký, đăng nhập và phân quyền", () => {
-  test("tài khoản đầu tiên là admin, sau đó là người học", () => {
+  test("đăng ký luôn tạo người học, kể cả khi chưa có tài khoản nào khác; admin đăng nhập được", () => {
     assert.equal(adminAccount.user.role, "admin");
     assert.equal(anAccount.user.role, "user");
+  });
+
+  test("gửi role admin khi đăng ký cũng không thành admin", async () => {
+    const res = await api.post(`${V}/auth/register`).send({ name: "Gian", email: "gian@test.vn", password: "123456", role: "admin" });
+    assert.equal(res.body.data.user.role, "user");
   });
 
   test("đăng ký sai dữ liệu hoặc trùng email trả 400", async () => {

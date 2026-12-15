@@ -52,7 +52,9 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
   - `admin@studymate.local` / `admin123`: **quản trị viên**, chỉ xem thống kê toàn trang và quản lý tài khoản
     (khóa/mở khóa, cấp/bỏ quyền quản trị, xóa tài khoản kèm dữ liệu).
   - `an@studymate.local`, `binh@studymate.local` / `123456`: **người học**. An đã chia sẻ 1 ghi chú cho Bình.
-- Trên DB trống, **tài khoản đăng ký đầu tiên tự thành admin**; các tài khoản sau là người học.
+- Đăng ký trên web **luôn tạo tài khoản người học**. Tài khoản quản trị tạo riêng bằng lệnh (trong thư mục `BE`):
+  `npm run create-admin -- email@quan.tri matkhau "Họ tên"`. Nếu email đã có thì tài khoản đó được chuyển thành
+  quản trị và đặt lại mật khẩu. Admin có thể cấp/bỏ quyền quản trị cho tài khoản khác ở trang Tài khoản.
 - Mỗi người học có môn học, ghi chú và quiz riêng. Chủ ghi chú bấm **Chia sẻ** và nhập email người nhận:
   người nhận thấy ghi chú ở mục "Được chia sẻ", xem và tự làm quiz được, nhưng không sửa/xóa/tóm tắt.
 - Dữ liệu tạo trước khi có đăng nhập (chưa có chủ) sẽ bị ẩn. Muốn giữ lại thì đăng ký một tài khoản người học rồi chạy

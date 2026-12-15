@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "tsx src/seed.ts",
     "claim-old-data": "tsx src/claimOldData.ts",
+    "create-admin": "tsx src/createAdmin.ts",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {

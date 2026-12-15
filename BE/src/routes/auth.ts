@@ -7,7 +7,7 @@ export const authRouter = Router();
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Đăng ký. Tài khoản đầu tiên của hệ thống tự thành admin. */
+/** Đăng ký công khai luôn tạo tài khoản người học. Tài khoản quản trị tạo bằng `npm run create-admin` hoặc `npm run seed`. */
 authRouter.post("/register", async (req, res) => {
   const { name, email, password } = (req.body ?? {}) as Record<string, unknown>;
   const errors: Record<string, string> = {};
@@ -21,12 +21,11 @@ authRouter.post("/register", async (req, res) => {
   }
   if (Object.keys(errors).length) throw validationError(errors);
 
-  const isFirst = (await User.estimatedDocumentCount()) === 0;
   const user = await User.create({
     name: (name as string).trim(),
     email: (email as string).trim(),
     passwordHash: await hashPassword(password as string),
-    role: isFirst ? "admin" : "user",
+    role: "user",
     lastLoginAt: new Date(),
   });
   res.status(201).json({ data: { token: signToken(user), user: publicUser(user) } });
