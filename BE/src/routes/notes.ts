@@ -203,8 +203,8 @@ notesRouter.post("/:id/share", async (req, res) => {
   const me = req.user!._id;
   const note = await findOwnNote(String(req.params.id), me);
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-  const target = email ? await User.findOne({ email, role: "user" }) : null;
-  if (!target) throw validationError({ email: "Không tìm thấy tài khoản người học với email này." });
+  const target = email ? await User.findOne({ email }) : null;
+  if (!target) throw validationError({ email: "Không tìm thấy tài khoản với email này." });
   if (String(target._id) === String(me)) throw validationError({ email: "Không thể chia sẻ cho chính bạn." });
   await Note.updateOne({ _id: note._id }, { $addToSet: { sharedWith: target._id } });
   res.json({ data: noteJson(await findReadableNote(String(note._id), me), String(me)) });

@@ -1,6 +1,6 @@
 /**
  * Dữ liệu tạo trước khi có đăng nhập (môn học, ghi chú, quiz chưa có chủ) sẽ bị ẩn.
- * Lệnh này gán toàn bộ dữ liệu đó cho một tài khoản người học:
+ * Lệnh này gán toàn bộ dữ liệu đó cho một tài khoản:
  *   npm run claim-old-data -- email@cua.ban
  */
 import mongoose from "mongoose";
@@ -14,8 +14,8 @@ async function claim() {
   const email = process.argv[2]?.trim().toLowerCase();
   if (!email) throw new Error("Cách dùng: npm run claim-old-data -- email@cua.ban");
   await mongoose.connect(config.mongoUri);
-  const user = await User.findOne({ email, role: "user" });
-  if (!user) throw new Error(`Không có tài khoản người học với email ${email}.`);
+  const user = await User.findOne({ email });
+  if (!user) throw new Error(`Không có tài khoản với email ${email}.`);
   await Subject.syncIndexes();
   const noOwner = { owner: { $exists: false } };
   const [subjects, notes, quizzes] = await Promise.all([

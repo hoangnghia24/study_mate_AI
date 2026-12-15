@@ -29,8 +29,10 @@ function Logo({ href }: { href: string }) {
 const asideClass =
   "flex w-full shrink-0 flex-col border-b border-line bg-white p-4 md:min-h-screen md:w-60 md:border-b-0 md:border-r";
 
-function LearnerSidebar() {
+/** Thanh bên chung; tài khoản quản trị có thêm mục Quản trị. */
+function Sidebar() {
   const { subjects } = useSubjects();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
@@ -46,6 +48,16 @@ function LearnerSidebar() {
         </Link>
         <Link href="/notes?scope=shared" className={navClass(false)}>🤝 Được chia sẻ</Link>
       </nav>
+
+      {user?.role === "admin" && (
+        <>
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Quản trị</p>
+          <nav className="mb-6 flex flex-wrap gap-1 md:flex-col">
+            <Link href="/admin" className={navClass(pathname === "/admin")}>📈 Thống kê hệ thống</Link>
+            <Link href="/admin/users" className={navClass(pathname.startsWith("/admin/users"))}>👥 Tài khoản</Link>
+          </nav>
+        </>
+      )}
 
       <div className="mb-2 flex items-center justify-between">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Môn học</p>
@@ -74,21 +86,6 @@ function LearnerSidebar() {
   );
 }
 
-function AdminSidebar() {
-  const pathname = usePathname();
-  return (
-    <aside className={asideClass}>
-      <Logo href="/admin" />
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Quản trị</p>
-      <nav className="flex gap-1 md:flex-col">
-        <Link href="/admin" className={navClass(pathname === "/admin")}>📈 Thống kê</Link>
-        <Link href="/admin/users" className={navClass(pathname.startsWith("/admin/users"))}>👥 Tài khoản</Link>
-      </nav>
-      <p className="mt-auto hidden text-[10px] text-muted md:block">StudyMate AI · v1.1</p>
-    </aside>
-  );
-}
-
 function Header() {
   const { user, logout } = useAuth();
   const router = useRouter();
@@ -112,7 +109,7 @@ function Header() {
   );
 }
 
-/** Chuyển hướng theo trạng thái đăng nhập và quyền: khách → /login, admin → /admin, người học không vào /admin. */
+/** Chuyển hướng theo trạng thái đăng nhập và quyền: khách → /login, người học không vào /admin (admin dùng được mọi trang). */
 function AuthGate({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const pathname = usePathname();
@@ -124,7 +121,6 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     user === undefined ? null
     : user === null ? (isPublic ? null : "/login")
     : isPublic ? (user.role === "admin" ? "/admin" : "/")
-    : user.role === "admin" && !isAdminPath ? "/admin"
     : user.role === "user" && isAdminPath ? "/"
     : null;
 
@@ -146,8 +142,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   );
-  if (user!.role === "admin") return layout(<AdminSidebar />);
-  return <SubjectsProvider>{layout(<LearnerSidebar />)}</SubjectsProvider>;
+  return <SubjectsProvider>{layout(<Sidebar />)}</SubjectsProvider>;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {

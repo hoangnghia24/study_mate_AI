@@ -26,13 +26,13 @@ app.get("/api/v1/health", (_req, res) => {
 });
 
 app.use("/api/v1/auth", authRouter);
-// Ghi chú, môn học, quiz: chỉ người học (role user) đã đăng nhập, mỗi người thấy dữ liệu của mình.
-const learner = [requireAuth, requireRole("user")];
+// Ghi chú, môn học, quiz: mọi tài khoản đã đăng nhập (admin cũng dùng được), mỗi người thấy dữ liệu của mình.
+const learner = [requireAuth];
 app.use("/api/v1/subjects", learner, subjectsRouter);
 app.use("/api/v1/notes", learner, notesRouter);
 app.use("/api/v1/quizzes", learner, quizzesRouter);
 app.use("/api/v1/stats", learner, statsRouter);
-// Admin: chỉ thống kê toàn trang và quản lý tài khoản.
+// Admin: thêm trang thống kê toàn trang và quản lý tài khoản.
 app.use("/api/v1/admin", requireAuth, requireRole("admin"), adminRouter);
 
 app.use((_req, res) => {

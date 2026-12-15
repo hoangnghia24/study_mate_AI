@@ -69,7 +69,8 @@ adminRouter.get("/stats", async (_req, res) => {
         averageScore: percent(score, total),
       },
       daily: [...daily.values()],
-      topUsers: learners
+      // Admin cũng có thể học nên xếp hạng mọi tài khoản.
+      topUsers: users
         .map((u) => ({ id: String(u._id), name: u.name, email: u.email, ...perUser.get(String(u._id))! }))
         .sort((a, b) => b.notes + b.attempts - (a.notes + a.attempts))
         .slice(0, 5),

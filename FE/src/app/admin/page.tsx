@@ -82,14 +82,14 @@ export default function AdminStatsPage() {
       </div>
 
       <section className="card overflow-x-auto p-5">
-        <h2 className="mb-3 font-semibold">Người học tích cực nhất</h2>
+        <h2 className="mb-3 font-semibold">Tài khoản tích cực nhất</h2>
         {topUsers.length === 0 ? (
-          <p className="text-sm text-muted">Chưa có người học nào.</p>
+          <p className="text-sm text-muted">Chưa có tài khoản nào.</p>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs uppercase tracking-wide text-muted">
-                <th className="pb-2">Người học</th>
+                <th className="pb-2">Tài khoản</th>
                 <th className="pb-2 text-right">Ghi chú</th>
                 <th className="pb-2 text-right">Quiz</th>
                 <th className="pb-2 text-right">Lượt làm</th>

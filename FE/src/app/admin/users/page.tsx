@@ -51,7 +51,7 @@ export default function AdminUsersPage() {
   return (
     <div>
       <h1 className="text-3xl font-bold">Quản lý tài khoản</h1>
-      <p className="mb-6 mt-1 text-sm text-muted">Khóa tài khoản vi phạm, cấp quyền quản trị hoặc xóa tài khoản.</p>
+      <p className="mb-6 mt-1 text-sm text-muted">Khóa tài khoản vi phạm, cấp quyền quản trị (vẫn dùng ghi chú như bình thường) hoặc xóa tài khoản.</p>
 
       <input
         className="input mb-4 max-w-sm"

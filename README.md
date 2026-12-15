@@ -49,8 +49,9 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 ## Tài khoản và phân quyền
 
 - `npm run seed` tạo sẵn 3 tài khoản:
-  - `admin@studymate.local` / `admin123`: **quản trị viên**, chỉ xem thống kê toàn trang và quản lý tài khoản
-    (khóa/mở khóa, cấp/bỏ quyền quản trị, xóa tài khoản kèm dữ liệu).
+  - `admin@studymate.local` / `admin123`: **quản trị viên**: dùng mọi chức năng của người học (ghi chú riêng, quiz, chia sẻ)
+    và có thêm trang thống kê toàn trang và quản lý tài khoản (khóa/mở khóa, cấp/bỏ quyền quản trị, xóa tài khoản kèm dữ liệu).
+    Người học được cấp quyền quản trị vẫn giữ và dùng ghi chú cũ của mình.
   - `an@studymate.local`, `binh@studymate.local` / `123456`: **người học**. An đã chia sẻ 1 ghi chú cho Bình.
 - Đăng ký trên web **luôn tạo tài khoản người học**. Tài khoản quản trị tạo riêng bằng lệnh (trong thư mục `BE`):
   `npm run create-admin -- email@quan.tri matkhau "Họ tên"`. Nếu email đã có thì tài khoản đó được chuyển thành

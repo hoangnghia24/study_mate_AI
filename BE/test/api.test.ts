@@ -397,8 +397,14 @@ describe("Đăng ký, đăng nhập và phân quyền", () => {
     assert.equal((await as("token-gia").get(`${V}/notes`)).status, 401);
   });
 
-  test("admin không dùng ghi chú; người học không vào trang admin", async () => {
-    assert.equal((await admin.get(`${V}/notes`)).status, 403);
+  test("admin vẫn dùng ghi chú như người học; người học không vào trang admin", async () => {
+    assert.equal((await admin.get(`${V}/notes`)).status, 200);
+    const subject = await admin.post(`${V}/subjects`).send({ name: "Môn của admin" });
+    assert.equal(subject.status, 201);
+    const note = await admin.post(`${V}/notes`).send({ title: "Ghi chú admin", content: "Nội dung", subjectId: subject.body.data.id });
+    assert.equal(note.status, 201);
+    // Ghi chú của admin vẫn riêng tư: người học không thấy.
+    assert.equal((await user.get(`${V}/notes/${note.body.data.id}`)).status, 404);
     assert.equal((await user.get(`${V}/admin/stats`)).status, 403);
     assert.equal((await user.get(`${V}/admin/users`)).status, 403);
   });
@@ -455,8 +461,8 @@ describe("Ghi chú riêng và chia sẻ", () => {
     assert.equal((await binh.get(`${V}/quizzes`).query({ noteId })).body.data.length, 1);
   });
 
-  test("email không tồn tại, chia sẻ cho chính mình hoặc cho admin bị từ chối", async () => {
-    for (const email of ["khong-co@test.vn", "an@test.vn", "admin@test.vn"]) {
+  test("email không tồn tại hoặc chia sẻ cho chính mình bị từ chối", async () => {
+    for (const email of ["khong-co@test.vn", "an@test.vn"]) {
       const res = await user.post(`${V}/notes/${noteId}/share`).send({ email });
       assert.equal(res.status, 400, email);
       assert.ok(res.body.error.details.email);
@@ -542,6 +548,8 @@ describe("Admin: thống kê và quản lý tài khoản", () => {
     const promoted = await admin.patch(`${V}/admin/users/${target.user.id}`).send({ role: "admin" });
     assert.equal(promoted.body.data.role, "admin");
     assert.equal((await cuong.get(`${V}/admin/stats`)).status, 200);
+    // Được cấp quyền quản trị vẫn thấy ghi chú cũ của mình.
+    assert.equal((await cuong.get(`${V}/notes`)).body.meta.total, 1);
 
     assert.equal((await admin.patch(`${V}/admin/users/${adminAccount.user.id}`).send({ locked: true })).status, 400);
     assert.equal((await admin.delete(`${V}/admin/users/${target.user.id}`)).status, 204);

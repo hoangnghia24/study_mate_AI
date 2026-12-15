@@ -52,12 +52,11 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   next();
 }
 
-/** Chỉ cho phép role được chỉ định (user: học tập, admin: quản trị). */
-export function requireRole(role: "user" | "admin") {
+/** Chỉ cho phép role được chỉ định (admin: trang quản trị). Admin vẫn dùng mọi chức năng của người học. */
+export function requireRole(role: "admin") {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (req.user?.role !== role) {
-      const message = role === "admin" ? "Chỉ quản trị viên được dùng chức năng này." : "Tài khoản quản trị không dùng chức năng ghi chú.";
-      throw new ApiError(403, "FORBIDDEN", message);
+      throw new ApiError(403, "FORBIDDEN", "Chỉ quản trị viên được dùng chức năng này.");
     }
     next();
   };
