@@ -18,3 +18,8 @@ export function aiRateLimit(req: Request, _res: Response, next: NextFunction) {
   calls.set(key, recent);
   next();
 }
+
+/** Xóa bộ đếm (dùng trong test). */
+export function resetAiRateLimit() {
+  calls.clear();
+}

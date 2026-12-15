@@ -1,0 +1,100 @@
+/**
+ * Hạ tầng test: MongoDB chạy trong bộ nhớ (mongodb-memory-server) và một Ollama giả lập
+ * trả JSON đúng schema, để test chạy được trên mọi máy mà không cần tải model AI.
+ */
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { MongoMemoryServer } from "mongodb-memory-server";
+import mongoose from "mongoose";
+
+export type MockMode = "ok" | "invalid" | "down";
+export const ollama = { mode: "ok" as MockMode, calls: [] as { system: string; content: string; numCtx?: number }[] };
+
+function fakeAnswer(format: { properties: Record<string, unknown> }) {
+  const props = format.properties;
+  if (props.title) return { title: "Tài liệu thử", points: ["Ý một.", "Ý hai.", "Ý ba.", "Ý bốn.", "Ý năm."] };
+  if (props.questions) {
+    return {
+      questions: Array.from({ length: 5 }, (_, i) => ({
+        question: `Câu hỏi số ${i + 1}?`,
+        // Lựa chọn đúng có chữ "Đúng" để test tìm được đáp án sau khi backend xáo thứ tự lựa chọn.
+        options: ["A", "B", "C", "D"].map((key) => ({ key, text: key === "ABCD"[i % 4] ? `Đúng ${i}` : `Sai ${key}` })),
+        correctKey: "ABCD"[i % 4],
+        explanation: "Giải thích ngắn.",
+      })),
+    };
+  }
+  return { points: ["Ý chính thứ nhất.", "Ý chính thứ hai.", "Ý chính thứ ba."] };
+}
+
+function startMockOllama(): Promise<http.Server> {
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      if (ollama.mode === "down") {
+        res.statusCode = 500;
+        res.end("model not found");
+        return;
+      }
+      const request = JSON.parse(body);
+      ollama.calls.push({
+        system: request.messages[0].content,
+        content: request.messages[1].content,
+        numCtx: request.options?.num_ctx,
+      });
+      const content = ollama.mode === "invalid" ? '{"points": []}' : JSON.stringify(fakeAnswer(request.format));
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ message: { content } }));
+    });
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
+}
+
+/** Khởi động Mongo + Ollama giả, trả về app Express (import sau khi đặt biến môi trường). */
+export async function setup() {
+  const mongo = await MongoMemoryServer.create();
+  const ai = await startMockOllama();
+  process.env.MONGODB_URI = mongo.getUri();
+  process.env.OLLAMA_BASE_URL = `http://127.0.0.1:${(ai.address() as AddressInfo).port}`;
+  process.env.OLLAMA_MODEL = "mock-model";
+  await mongoose.connect(mongo.getUri());
+  const { app } = await import("../src/app.js");
+  return {
+    app,
+    async teardown() {
+      await mongoose.disconnect();
+      await mongo.stop();
+      ai.close();
+    },
+  };
+}
+
+/** Tạo file PDF hợp lệ có `pages` trang, mỗi trang vài dòng chữ (không cần thư viện ngoài). */
+export function makePdf(pages: number, linesPerPage = 40): Buffer {
+  const objects: string[] = [];
+  const add = (body: string) => objects.push(body); // trả về số hiệu object (bắt đầu từ 1)
+  add("<< /Type /Catalog /Pages 2 0 R >>");
+  add("PAGES_PLACEHOLDER");
+  add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const kids: number[] = [];
+  for (let p = 1; p <= pages; p++) {
+    const lines = Array.from({ length: linesPerPage }, (_, i) => `(Page ${p} line ${i}: routing switching transport layer) Tj T*`).join(" ");
+    const stream = `BT /F1 10 Tf 12 TL 40 800 Td ${lines} ET`;
+    const contentId = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`));
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${pages} >>`;
+
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
