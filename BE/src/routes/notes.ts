@@ -8,6 +8,7 @@ import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
 import { getImportJob, startImportJob } from "../pdf/importJob.js";
+import { accentInsensitiveRegex } from "../utils/search.js";
 import { aiRateLimit } from "../utils/rateLimit.js";
 import { ApiError, assertObjectId, notFound, toJson, validationError } from "../utils/http.js";
 import { publicQuiz } from "./quizzes.js";
@@ -59,7 +60,7 @@ notesRouter.get("/", async (req, res) => {
   const filter: Record<string, unknown> = {};
   if (typeof subjectId === "string" && subjectId) filter.subject = subjectId;
   if (typeof q === "string" && q.trim()) {
-    const pattern = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const pattern = accentInsensitiveRegex(q);
     filter.$or = [{ title: pattern }, { content: pattern }];
   }
 

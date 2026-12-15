@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { api, ApiError, errorText, Note } from "@/lib/api";
 import { useSubjects } from "./SubjectsProvider";
+import { useToast } from "./ToastProvider";
 
 type Errors = Partial<Record<"title" | "content" | "subjectId" | "form", string>>;
 
 export function NoteForm({ note }: { note?: Note }) {
   const router = useRouter();
   const { subjects } = useSubjects();
+  const toast = useToast();
   const [title, setTitle] = useState(note?.title ?? "");
   const [content, setContent] = useState(note?.content ?? "");
   const [subjectId, setSubjectId] = useState(note?.subjectId ?? "");
@@ -39,6 +41,7 @@ export function NoteForm({ note }: { note?: Note }) {
         method: note ? "PUT" : "POST",
         body: { title: title.trim(), content, subjectId },
       });
+      toast(note ? "Đã lưu thay đổi." : "Đã tạo ghi chú.");
       router.push(`/notes/${res.data.id}`);
     } catch (e) {
       setErrors(e instanceof ApiError && e.details ? e.details : { form: errorText(e) });

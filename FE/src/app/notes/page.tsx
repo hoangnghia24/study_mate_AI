@@ -76,13 +76,13 @@ function NotesList() {
 
       <div className="mb-4 flex flex-wrap gap-3">
         <input
-          className="input max-w-sm flex-1"
+          className="input min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-sm"
           placeholder="🔍 Tìm tiêu đề hoặc nội dung ghi chú..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <select
-          className="input w-48"
+          className="input w-full sm:w-48"
           value={subjectId}
           onChange={(e) => {
             setPage(1);

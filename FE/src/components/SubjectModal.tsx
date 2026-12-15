@@ -3,11 +3,13 @@
 import { FormEvent, useState } from "react";
 import { api, errorText, Subject } from "@/lib/api";
 import { useSubjects } from "./SubjectsProvider";
+import { useToast } from "./ToastProvider";
 
 const COLORS = ["#3B82F6", "#7045B5", "#2E5E52", "#3A7D50", "#8E4E1C", "#A3323A"];
 
 export function SubjectModal({ onClose }: { onClose: () => void }) {
   const { subjects, reload } = useSubjects();
+  const toast = useToast();
   const [editing, setEditing] = useState<Subject | null>(null);
   const [name, setName] = useState("");
   const [color, setColor] = useState(COLORS[0]);
@@ -32,6 +34,7 @@ export function SubjectModal({ onClose }: { onClose: () => void }) {
         body: { name: name.trim(), color },
       });
       await reload();
+      toast(editing ? "Đã lưu môn học." : "Đã thêm môn học.");
       startEdit(null);
     } catch (e) {
       const details = (e as { details?: Record<string, string> }).details;
@@ -47,8 +50,10 @@ export function SubjectModal({ onClose }: { onClose: () => void }) {
     try {
       await api(`/subjects/${subject.id}`, { method: "DELETE" });
       await reload();
+      toast(`Đã xóa môn "${subject.name}".`);
     } catch (e) {
       setError(errorText(e));
+      toast(errorText(e), "error");
     }
   }
 

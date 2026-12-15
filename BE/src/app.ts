@@ -6,6 +6,7 @@ import { AiError } from "./ai/index.js";
 import { config } from "./config.js";
 import { notesRouter } from "./routes/notes.js";
 import { quizzesRouter } from "./routes/quizzes.js";
+import { statsRouter } from "./routes/stats.js";
 import { subjectsRouter } from "./routes/subjects.js";
 import { ApiError } from "./utils/http.js";
 
@@ -24,6 +25,7 @@ app.get("/api/v1/health", (_req, res) => {
 app.use("/api/v1/subjects", subjectsRouter);
 app.use("/api/v1/notes", notesRouter);
 app.use("/api/v1/quizzes", quizzesRouter);
+app.use("/api/v1/stats", statsRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: "NOT_FOUND", message: "Không tìm thấy đường dẫn.", details: null } });

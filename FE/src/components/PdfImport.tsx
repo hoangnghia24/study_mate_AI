@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiError, codeText, errorText, PdfImportJob } from "@/lib/api";
 import { useSubjects } from "./SubjectsProvider";
+import { useToast } from "./ToastProvider";
 
 /** Dung lượng tối đa, khớp PDF_MAX_MB ở backend. */
 const MAX_MB = 50;
@@ -18,6 +19,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export function PdfImport() {
   const router = useRouter();
   const { subjects } = useSubjects();
+  const toast = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [subjectId, setSubjectId] = useState("");
   const [title, setTitle] = useState("");
@@ -69,7 +71,10 @@ export function PdfImport() {
       setJob(started);
       const finished = await waitForJob(started.id);
       if (!finished) return;
-      if (finished.status === "done" && finished.noteId) return router.push(`/notes/${finished.noteId}`);
+      if (finished.status === "done" && finished.noteId) {
+        toast("AI đã đọc xong file PDF và tạo ghi chú.");
+        return router.push(`/notes/${finished.noteId}`);
+      }
       const failure = finished.error ?? { code: "INTERNAL_ERROR", message: "Đã xảy ra lỗi." };
       setError(codeText(failure.code, failure.message));
       setLoading(false);

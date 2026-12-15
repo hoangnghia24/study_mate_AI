@@ -61,6 +61,13 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 | GET | `/quizzes?noteId=` | Lịch sử quiz của ghi chú |
 | GET | `/quizzes/:id` | Chi tiết quiz (không có đáp án) |
 | POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |
+| GET | `/stats` | Thống kê trang Tổng quan: số ghi chú, quiz, điểm trung bình theo môn |
+
+Tìm kiếm `q` không phân biệt hoa thường và **không phân biệt dấu tiếng Việt**
+(gõ `mang may tinh` vẫn ra "Mạng máy tính").
+
+Postman collection: `BE/postman/StudyMate.postman_collection.json` (import vào Postman rồi
+bấm Run; các id được tự lưu vào biến collection).
 
 Thành công trả `{"data": ...}`, lỗi trả `{"error": {"code", "message", "details"}}`.
 Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đầu tiên cần mô hình
@@ -81,9 +88,13 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
+cd BE && npm test        # 41 test: API F1–F5, nhập PDF, validator AI, tìm không dấu
 cd BE && npm run build
-cd FE && npm run build
+cd FE && npm run lint && npm run build
 ```
+
+`npm test` dùng MongoDB trong bộ nhớ (`mongodb-memory-server`, lần đầu tự tải MongoDB
+khoảng 70 MB) và một Ollama giả lập, nên không cần chạy Docker hay tải model AI.
 
 Trên PowerShell, chạy từng lệnh `cd` và `npm` riêng biệt.
 

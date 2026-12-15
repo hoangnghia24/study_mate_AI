@@ -51,6 +51,27 @@ export type PdfImportJob = {
   error: { code: string; message: string } | null;
 };
 
+export type Stats = {
+  totals: {
+    subjects: number;
+    notes: number;
+    notesWithSummary: number;
+    quizzes: number;
+    attempts: number;
+    averageScore: number | null;
+  };
+  bySubject: {
+    subjectId: string;
+    name: string;
+    color: string;
+    notes: number;
+    quizzes: number;
+    attempts: number;
+    averageScore: number | null;
+  }[];
+  recentAttempts: { quizId: string; noteId: string; noteTitle: string; score: number; total: number; submittedAt: string }[];
+};
+
 export type ListMeta = { page: number; limit: number; total: number };
 
 const baseUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
@@ -76,14 +97,15 @@ export class ApiError extends Error {
     public code: string,
     message: string,
     public details: Record<string, string> | null = null,
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, { cause });
   }
 }
 
 export async function api<T>(
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<{ data: T; meta?: ListMeta }> {
   // FormData (tải file) gửi nguyên, trình duyệt tự đặt Content-Type multipart.
   const isForm = options.body instanceof FormData;
@@ -93,8 +115,10 @@ export async function api<T>(
       method: options.method ?? "GET",
       headers: options.body && !isForm ? { "Content-Type": "application/json" } : undefined,
       body: isForm ? (options.body as FormData) : options.body ? JSON.stringify(options.body) : undefined,
+      signal: options.signal,
     });
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) throw new ApiError("ABORTED", "Đã hủy chờ.", null, error);
     throw new ApiError("NETWORK_ERROR", messages.NETWORK_ERROR);
   }
   if (response.status === 204) return { data: undefined as T };
@@ -111,6 +135,8 @@ export async function api<T>(
 
 export const errorText = (error: unknown) =>
   error instanceof ApiError ? error.message : "Đã xảy ra lỗi.";
+
+export const isAborted = (error: unknown) => error instanceof ApiError && error.code === "ABORTED";
 
 /** Thông báo thân thiện cho mã lỗi trả về trong job nền (không qua HTTP lỗi). */
 export const codeText = (code: string, fallback: string) =>

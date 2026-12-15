@@ -2,15 +2,20 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SubjectBadge } from "@/components/SubjectBadge";
 import { useSubjects } from "@/components/SubjectsProvider";
-import { AiSummary, api, errorText, formatDate, formatDateTime, Note, Quiz } from "@/lib/api";
+import { useToast } from "@/components/ToastProvider";
+import { AiSummary, api, errorText, isAborted, formatDate, formatDateTime, Note, Quiz } from "@/lib/api";
 
 export default function NoteDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { findSubject } = useSubjects();
+  const toast = useToast();
+  // Cho phép hủy chờ khi AI chạy chậm (AI vẫn có thể hoàn tất ở máy chủ).
+  const waiting = useRef<AbortController | null>(null);
+  useEffect(() => () => waiting.current?.abort(), []);
 
   const [note, setNote] = useState<Note | null>(null);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
@@ -28,11 +33,13 @@ export default function NoteDetailPage() {
   async function summarize() {
     setSummarizing(true);
     setSummaryError("");
+    waiting.current = new AbortController();
     try {
-      const res = await api<AiSummary>(`/notes/${id}/summary`, { method: "POST" });
+      const res = await api<AiSummary>(`/notes/${id}/summary`, { method: "POST", signal: waiting.current.signal });
       setNote((n) => (n ? { ...n, aiSummary: res.data } : n));
+      toast("Đã tạo bản tóm tắt mới.");
     } catch (e) {
-      setSummaryError(errorText(e)); // giữ nguyên bản tóm tắt cũ
+      if (!isAborted(e)) setSummaryError(errorText(e)); // giữ nguyên bản tóm tắt cũ
     } finally {
       setSummarizing(false);
     }
@@ -41,19 +48,26 @@ export default function NoteDetailPage() {
   async function createQuiz() {
     setCreatingQuiz(true);
     setQuizError("");
+    waiting.current = new AbortController();
     try {
-      const res = await api<Quiz>(`/notes/${id}/quizzes`, { method: "POST" });
+      const res = await api<Quiz>(`/notes/${id}/quizzes`, { method: "POST", signal: waiting.current.signal });
       router.push(`/quizzes/${res.data.id}`);
     } catch (e) {
-      setQuizError(errorText(e));
+      if (!isAborted(e)) setQuizError(errorText(e));
       setCreatingQuiz(false);
     }
+  }
+
+  function cancelWaiting() {
+    waiting.current?.abort();
+    toast("Đã hủy chờ. Nếu AI chạy xong, kết quả vẫn được lưu khi bạn tải lại trang.", "error");
   }
 
   async function remove() {
     if (!confirm("Xóa ghi chú này? Các quiz liên quan cũng sẽ bị xóa.")) return;
     try {
       await api(`/notes/${id}`, { method: "DELETE" });
+      toast("Đã xóa ghi chú.");
       router.push("/notes");
     } catch (e) {
       setError(errorText(e));
@@ -101,6 +115,7 @@ export default function NoteDetailPage() {
             <button onClick={summarize} disabled={summarizing} className="btn-ai w-full">
               {summarizing ? "AI đang tóm tắt..." : note.aiSummary ? "↻ Tóm tắt lại" : "✨ Tạo tóm tắt"}
             </button>
+            {summarizing && <button onClick={cancelWaiting} className="mt-2 w-full text-xs text-muted underline">Hủy chờ</button>}
             <p className="mt-3 text-[11px] text-muted">Nội dung do AI tạo, hãy kiểm tra lại.</p>
           </section>
 
@@ -111,6 +126,7 @@ export default function NoteDetailPage() {
             <button onClick={createQuiz} disabled={creatingQuiz} className="btn-primary w-full">
               {creatingQuiz ? "AI đang tạo quiz..." : "+ Tạo quiz mới"}
             </button>
+            {creatingQuiz && <button onClick={cancelWaiting} className="mt-2 w-full text-xs text-muted underline">Hủy chờ</button>}
           </section>
 
           <section className="card p-5">
