@@ -202,6 +202,29 @@ export async function summarizeNote(content: string) {
 }
 
 /**
+ * Quiz lớn: chia ghi chú dài thành `parts` đoạn (theo dòng, mỗi đoạn ~1.000 ký tự trở lên),
+ * mỗi lượt AI hỏi về một đoạn khác nhau. Thử thật: đưa cả ghi chú mỗi lượt thì AI hết ý sau ~30 câu
+ * và hỏi lặp lại, kể cả với ghi chú 12.000 ký tự. Ghi chú ngắn thì giữ nguyên 1 đoạn.
+ */
+export function splitForQuiz(content: string, parts: number): string[] {
+  const k = Math.min(parts, Math.floor(content.length / 1000));
+  if (k <= 1) return [content];
+  const lines = content.split("\n");
+  const target = content.length / k;
+  const sections: string[] = [];
+  let current = "";
+  for (const line of lines) {
+    current += (current ? "\n" : "") + line;
+    if (current.length >= target && sections.length < k - 1) {
+      sections.push(current);
+      current = "";
+    }
+  }
+  if (current.trim()) sections.push(current);
+  return sections;
+}
+
+/**
  * Tạo quiz `count` câu (mặc định 5). Quá 10 câu thì chia nhiều lượt, lượt sau tránh trùng câu đã có.
  * `onProgress(số câu đã có)` được gọi sau mỗi lượt, để job chạy nền báo tiến độ.
  * `allowFewer`: ghi chú ngắn không đủ ý cho nhiều câu khác nhau (AI hỏi lặp lại), thì dừng sớm và
@@ -219,6 +242,7 @@ export async function generateQuiz(
   const maxRounds = Math.ceil(count / QUIZ_BATCH) + 3;
   // Số lượt liên tiếp gần như không thêm được câu mới (AI đã hết ý để hỏi).
   let staleRounds = 0;
+  const sections = splitForQuiz(content, Math.ceil(count / QUIZ_BATCH));
   for (let round = 0; round < maxRounds && questions.length < count && staleRounds < 2; round++) {
     const need = Math.min(QUIZ_BATCH, count - questions.length);
     const avoid = questions.length
@@ -234,7 +258,7 @@ export async function generateQuiz(
             "Phương án sai hợp lý nhưng rõ ràng sai. Không lộ đáp án trong câu hỏi, không trùng câu hỏi. " +
             "explanation dài 1-2 câu, giải thích bằng nội dung, không nhắc tới chữ cái A, B, C, D. " +
             languageRule(content),
-          content + avoid,
+          sections[round % sections.length] + avoid,
           quizSchema(need),
           NOTE_CTX,
           QUIZ_TIMEOUT_MS,

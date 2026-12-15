@@ -1,7 +1,7 @@
 /** Unit test validator đầu ra AI (AI-05): dữ liệu lỗi cố ý phải bị loại. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { languageRule, shuffleOptions, validateKeyPoints, validatePartPoints, validateQuiz, validateSummary } from "../src/ai/index.js";
+import { languageRule, shuffleOptions, splitForQuiz, validateKeyPoints, validatePartPoints, validateQuiz, validateSummary } from "../src/ai/index.js";
 
 const question = (i: number, overrides: Record<string, unknown> = {}) => ({
   question: `Câu ${i}?`,
@@ -93,5 +93,17 @@ describe("Chỉnh prompt sau AI-06", () => {
       assert.deepEqual(s.options.map((o) => o.key), ["A", "B", "C", "D"]);
       assert.equal(s.options.find((o) => o.key === s.correctKey)!.text, correctText);
     }
+  });
+});
+
+describe("splitForQuiz (quiz lớn hỏi lần lượt từng đoạn của ghi chú dài)", () => {
+  test("ghi chú ngắn giữ nguyên 1 đoạn", () => {
+    assert.deepEqual(splitForQuiz("Một ghi chú ngắn.", 10), ["Một ghi chú ngắn."]);
+  });
+  test("ghi chú dài chia theo dòng, không mất chữ nào", () => {
+    const content = Array.from({ length: 40 }, (_, i) => `Dòng ${i} `.repeat(30)).join("\n");
+    const parts = splitForQuiz(content, 10);
+    assert.ok(parts.length > 1 && parts.length <= 10);
+    assert.equal(parts.join("\n"), content);
   });
 });
