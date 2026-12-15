@@ -1,7 +1,7 @@
 # Study Mate AI
 
 Ứng dụng giúp sinh viên lưu ghi chú theo môn học, tóm tắt bài học bằng AI và
-làm quiz 5 câu do AI tạo. Next.js ở frontend, Express REST API ở backend,
+làm quiz do AI tạo (tự chọn số câu), có đăng nhập, ghi chú riêng từng người và chia sẻ ghi chú. Next.js ở frontend, Express REST API ở backend,
 MongoDB lưu dữ liệu và Ollama chạy mô hình AI trực tiếp trên laptop. Backend
 chỉ gọi Ollama local; không tích hợp API AI bên ngoài.
 
@@ -46,22 +46,45 @@ Yêu cầu Node.js 20.19+, npm và Docker Compose.
 
 Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4000/api/v1.
 
+## Tài khoản và phân quyền
+
+- `npm run seed` tạo sẵn 3 tài khoản:
+  - `admin@studymate.local` / `admin123`: **quản trị viên**, chỉ xem thống kê toàn trang và quản lý tài khoản
+    (khóa/mở khóa, cấp/bỏ quyền quản trị, xóa tài khoản kèm dữ liệu).
+  - `an@studymate.local`, `binh@studymate.local` / `123456`: **người học**. An đã chia sẻ 1 ghi chú cho Bình.
+- Trên DB trống, **tài khoản đăng ký đầu tiên tự thành admin**; các tài khoản sau là người học.
+- Mỗi người học có môn học, ghi chú và quiz riêng. Chủ ghi chú bấm **Chia sẻ** và nhập email người nhận:
+  người nhận thấy ghi chú ở mục "Được chia sẻ", xem và tự làm quiz được, nhưng không sửa/xóa/tóm tắt.
+- Dữ liệu tạo trước khi có đăng nhập (chưa có chủ) sẽ bị ẩn. Muốn giữ lại thì đăng ký một tài khoản người học rồi chạy
+  `npm run claim-old-data -- email@cua.ban` trong thư mục `BE` để gán toàn bộ dữ liệu cũ cho tài khoản đó.
+- Đăng nhập dùng JWT (hạn 7 ngày), frontend lưu token trong `localStorage`. Đặt `JWT_SECRET` trong `BE/.env`.
+
 ## API (`/api/v1`)
+
+Trừ `/auth/register` và `/auth/login`, mọi API cần header `Authorization: Bearer <token>`.
+Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 `ACCOUNT_LOCKED`, sai quyền trả 403 `FORBIDDEN`.
 
 | Phương thức | Đường dẫn | Mô tả |
 | --- | --- | --- |
-| GET, POST | `/subjects` | Danh sách / tạo môn học |
+| POST | `/auth/register`, `/auth/login` | Đăng ký (`name`, `email`, `password` ≥ 6 ký tự) / đăng nhập, trả `{token, user}` |
+| GET | `/auth/me` | Tài khoản đang đăng nhập |
+| GET, POST | `/subjects` | Danh sách / tạo môn học (của riêng mình) |
 | PUT, DELETE | `/subjects/:id` | Sửa / xóa môn học (409 `SUBJECT_IN_USE` nếu còn ghi chú) |
-| GET, POST | `/notes` | Danh sách (`subjectId`, `q`, `page`, `limit`) / tạo ghi chú |
+| GET, POST | `/notes` | Danh sách (`scope=mine|shared`, `subjectId`, `q`, `page`, `limit`) / tạo ghi chú |
 | POST | `/notes/import-pdf` | Tải PDF (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền |
 | GET | `/notes/import-pdf/:jobId` | Tiến độ job (`status`, `progress`, `message`, `noteId` khi xong) |
 | GET, PUT, DELETE | `/notes/:id` | Chi tiết / sửa / xóa ghi chú (xóa kèm quiz) |
 | POST | `/notes/:id/summary` | Tạo lại tóm tắt AI |
-| POST | `/notes/:id/quizzes` | Tạo quiz 5 câu bằng AI |
+| POST | `/notes/:id/share` | Chia sẻ cho tài khoản khác (`{email}`), chỉ chủ ghi chú |
+| DELETE | `/notes/:id/share/:userId` | Bỏ chia sẻ (chủ ghi chú, hoặc người nhận tự rời) |
+| POST | `/notes/:id/quizzes` | Tạo quiz bằng AI, `{count}` = số câu 1–30 (mặc định 5; trên 10 câu AI tạo nhiều lượt) |
 | GET | `/quizzes?noteId=` | Lịch sử quiz của ghi chú |
 | GET | `/quizzes/:id` | Chi tiết quiz (không có đáp án) |
 | POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |
-| GET | `/stats` | Thống kê trang Tổng quan: số ghi chú, quiz, điểm trung bình theo môn |
+| GET | `/stats` | Thống kê cá nhân trang Tổng quan: số ghi chú, quiz, điểm trung bình theo môn |
+| GET | `/admin/stats` | (admin) Số tài khoản, ghi chú, quiz, lượt làm, biểu đồ 14 ngày, người học tích cực |
+| GET | `/admin/users?q=` | (admin) Danh sách / tìm tài khoản |
+| PATCH, DELETE | `/admin/users/:id` | (admin) Khóa/mở (`{locked}`), đổi quyền (`{role}`) / xóa tài khoản kèm dữ liệu |
 
 Tìm kiếm `q` không phân biệt hoa thường và **không phân biệt dấu tiếng Việt**
 (gõ `mang may tinh` vẫn ra "Mạng máy tính").
@@ -77,18 +100,20 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 
 - File PDF lưu tạm xuống đĩa rồi được xử lý nền, mỗi lúc 1 file (tối đa 3 file chờ, quá thì
   trả 429 `PDF_BUSY`). Frontend hiển thị thanh tiến độ và tự mở ghi chú khi xong.
-- Backend đọc chữ theo lô 5 trang và nhường event loop, nên server vẫn trả lời request khác.
-- Tài liệu được chia thành tối đa `PDF_MAX_PARTS` phần (mặc định 6) rải đều theo số trang,
-  mỗi phần ~8.000 ký tự. AI rút ý chính từng phần rồi gộp lại, nên sách vài trăm trang vẫn
-  được đọc từ đầu tới cuối thay vì chỉ vài trang đầu. Tăng `PDF_MAX_PARTS` để AI đọc kỹ hơn
-  (chậm hơn, mỗi phần thêm 1 lần gọi AI).
+- Backend đọc chữ **toàn bộ** các trang theo lô 10 trang và nhường event loop, nên server vẫn trả lời request khác.
+- Chữ được cắt thành các phần ~12.000 ký tự theo thứ tự trang. AI rút ý chính từng phần; nếu nhiều hơn
+  8 phần thì gộp vài phần liền nhau thành ý chính của từng "chương", rồi gộp các chương thành ý chính cả tài liệu.
+  Ghi chú tạo ra gồm ý chính chung và chi tiết theo từng phần (kèm số trang).
+- `PDF_MAX_PARTS` (mặc định 40 ≈ 480.000 ký tự) đủ đọc hết PDF ~100–200 trang. Giáo trình dài hơn thì AI đọc
+  40 phần rải đều từ đầu tới cuối (ghi chú có ghi rõ). Tăng `PDF_MAX_PARTS` để đọc hết sách dày (chậm hơn).
+- Thời gian tham khảo với `qwen3.5:9b` trên RTX 4080: mỗi phần ~10–20 giây, PDF 100 trang (~20 phần) ~5–10 phút.
 - `PDF_MAX_MB` (mặc định 50) giới hạn dung lượng file. PDF ảnh scan không có chữ sẽ báo
   `PDF_NO_TEXT`, PDF có mật khẩu báo `PDF_UNREADABLE`.
 
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 43 test: API F1–F5, nhập PDF, validator AI, tìm không dấu
+cd BE && npm test        # 60 test: API F1–F5, đăng nhập/phân quyền, chia sẻ, admin, PDF dài, validator AI
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

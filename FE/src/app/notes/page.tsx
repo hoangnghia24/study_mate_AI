@@ -12,7 +12,8 @@ const LIMIT = 6;
 function NotesList() {
   const router = useRouter();
   const params = useSearchParams();
-  const subjectId = params.get("subjectId") ?? "";
+  const shared = params.get("scope") === "shared";
+  const subjectId = shared ? "" : (params.get("subjectId") ?? "");
   const { subjects, findSubject } = useSubjects();
 
   const [search, setSearch] = useState("");
@@ -36,6 +37,7 @@ function NotesList() {
     const query = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
     if (subjectId) query.set("subjectId", subjectId);
     if (q) query.set("q", q);
+    if (shared) query.set("scope", "shared");
     let cancelled = false;
     api<Note[]>(`/notes?${query}`)
       .then((res) => {
@@ -49,9 +51,15 @@ function NotesList() {
     return () => {
       cancelled = true;
     };
-  }, [subjectId, q, page]);
+  }, [subjectId, q, page, shared]);
 
-  const currentKey = new URLSearchParams({ page: String(page), limit: String(LIMIT), ...(subjectId && { subjectId }), ...(q && { q }) }).toString();
+  const currentKey = new URLSearchParams({
+    page: String(page),
+    limit: String(LIMIT),
+    ...(subjectId && { subjectId }),
+    ...(q && { q }),
+    ...(shared && { scope: "shared" }),
+  }).toString();
   const loading = loadedKey !== currentKey;
   const totalPages = Math.max(1, Math.ceil(meta.total / meta.limit));
 
@@ -59,8 +67,12 @@ function NotesList() {
     <div>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Ghi chú của bạn</h1>
-          <p className="mt-1 text-sm text-muted">Lưu kiến thức, tóm tắt bằng AI và ôn tập theo cách của bạn.</p>
+          <h1 className="text-3xl font-bold">{shared ? "Được chia sẻ với bạn" : "Ghi chú của bạn"}</h1>
+          <p className="mt-1 text-sm text-muted">
+            {shared
+              ? "Ghi chú người khác chia sẻ: bạn xem và luyện quiz được, chỉ chủ ghi chú mới sửa được."
+              : "Lưu kiến thức, tóm tắt bằng AI và ôn tập theo cách của bạn."}
+          </p>
         </div>
         <Link href="/notes/new" className="btn-primary">+ Tạo ghi chú</Link>
       </div>
@@ -69,9 +81,27 @@ function NotesList() {
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">Học thông minh hơn</p>
           <p className="mt-1 text-xl font-bold">Biến ghi chú thành kiến thức.</p>
-          <p className="mt-1 text-sm text-muted">Tóm tắt ý chính và luyện tập với quiz 5 câu từ chính bài học.</p>
+          <p className="mt-1 text-sm text-muted">Tóm tắt ý chính, chia sẻ cho bạn bè và luyện quiz với số câu tùy chọn.</p>
         </div>
         <span className="hidden text-4xl sm:block">📘✨</span>
+      </div>
+
+      <div className="mb-4 flex gap-1 border-b border-line">
+        {[
+          { label: "Của tôi", href: "/notes", active: !shared },
+          { label: "Được chia sẻ", href: "/notes?scope=shared", active: shared },
+        ].map((tab) => (
+          <button
+            key={tab.href}
+            onClick={() => {
+              setPage(1);
+              router.push(tab.href);
+            }}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab.active ? "border-primary text-primary" : "border-transparent text-muted hover:text-ink"}`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       <div className="mb-4 flex flex-wrap gap-3">
@@ -81,7 +111,7 @@ function NotesList() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <select
+        {!shared && <select
           className="input w-full sm:w-48"
           value={subjectId}
           onChange={(e) => {
@@ -93,7 +123,7 @@ function NotesList() {
           {subjects.map((s) => (
             <option key={s.id} value={s.id}>{s.name}</option>
           ))}
-        </select>
+        </select>}
       </div>
 
       <p className="mb-3 text-sm font-semibold">{meta.total} ghi chú</p>
@@ -102,19 +132,26 @@ function NotesList() {
       {loading && <p className="text-sm text-muted">Đang tải ghi chú...</p>}
       {!loading && !error && notes.length === 0 && (
         <div className="card p-10 text-center">
-          <p className="font-semibold">{q || subjectId ? "Không tìm thấy ghi chú phù hợp" : "Chưa có ghi chú nào"}</p>
-          <p className="mt-1 text-sm text-muted">Hãy tạo ghi chú đầu tiên để bắt đầu học cùng AI.</p>
+          <p className="font-semibold">
+            {q || subjectId ? "Không tìm thấy ghi chú phù hợp" : shared ? "Chưa ai chia sẻ ghi chú cho bạn" : "Chưa có ghi chú nào"}
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            {shared ? "Khi bạn bè chia sẻ ghi chú qua email của bạn, ghi chú sẽ hiện ở đây." : "Hãy tạo ghi chú đầu tiên để bắt đầu học cùng AI."}
+          </p>
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {notes.map((note) => (
           <Link key={note.id} href={`/notes/${note.id}`} className="card flex flex-col p-4 transition hover:shadow-md">
-            <div className="mb-2"><SubjectBadge subject={findSubject(note.subjectId)} /></div>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <SubjectBadge subject={findSubject(note.subjectId) ?? note.subject ?? undefined} />
+              {note.sharedWith.length > 0 && <span className="badge bg-canvas text-muted">🤝 {note.sharedWith.length}</span>}
+            </div>
             <h3 className="mb-2 font-semibold">{note.title}</h3>
             <p className="mb-4 line-clamp-2 flex-1 text-sm text-muted">{note.content}</p>
             <div className="flex items-center justify-between text-xs text-muted">
-              <span>🕒 {formatDate(note.updatedAt)}</span>
+              <span>🕒 {formatDate(note.updatedAt)}{!note.isOwner && ` · của ${note.owner.name}`}</span>
               {note.aiSummary && <span className="text-violet" title="Đã có tóm tắt AI">✨</span>}
             </div>
           </Link>

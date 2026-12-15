@@ -2,6 +2,18 @@
 
 export type Subject = { id: string; name: string; color: string };
 
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  role: "user" | "admin";
+  locked: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+};
+
+export type AuthResult = { token: string; user: User };
+
 export type AiSummary = { points: string[]; generatedAt: string; model: string };
 
 export type Note = {
@@ -9,6 +21,13 @@ export type Note = {
   title: string;
   content: string;
   subjectId: string;
+  /** Môn của chủ ghi chú (người được chia sẻ không có môn này trong danh sách của mình). */
+  subject: Subject | null;
+  owner: { id: string; name: string };
+  isOwner: boolean;
+  /** Người được chia sẻ (chỉ có khi mình là chủ). */
+  sharedWith: { id: string; name: string; email: string }[];
+  fromPdf?: boolean;
   aiSummary: AiSummary | null;
   createdAt: string;
   updatedAt: string;
@@ -72,6 +91,29 @@ export type Stats = {
   recentAttempts: { quizId: string; noteId: string; noteTitle: string; score: number; total: number; submittedAt: string }[];
 };
 
+export type AdminStats = {
+  totals: {
+    users: number;
+    learners: number;
+    admins: number;
+    lockedUsers: number;
+    activeUsers7d: number;
+    subjects: number;
+    notes: number;
+    pdfNotes: number;
+    sharedNotes: number;
+    notesWithSummary: number;
+    quizzes: number;
+    questions: number;
+    attempts: number;
+    averageScore: number | null;
+  };
+  daily: { date: string; users: number; notes: number; attempts: number }[];
+  topUsers: { id: string; name: string; email: string; notes: number; quizzes: number; attempts: number }[];
+};
+
+export type AdminUser = User & { notes: number };
+
 export type ListMeta = { page: number; limit: number; total: number };
 
 const baseUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
@@ -84,7 +126,12 @@ const messages: Record<string, string> = {
   RATE_LIMITED: "Bạn gọi AI quá nhiều. Hãy thử lại sau 1 phút.",
   AI_INVALID_OUTPUT: "AI trả về kết quả không hợp lệ. Hãy thử lại.",
   AI_UNAVAILABLE: "AI chưa sẵn sàng (Ollama chưa chạy hoặc chưa tải model).",
-  AI_TIMEOUT: "AI phản hồi quá 120 giây. Hãy thử lại.",
+  AI_TIMEOUT: "AI phản hồi quá lâu. Hãy thử lại hoặc giảm số câu hỏi.",
+  INVALID_CREDENTIALS: "Email hoặc mật khẩu không đúng.",
+  ACCOUNT_LOCKED: "Tài khoản của bạn đã bị khóa. Hãy liên hệ quản trị viên.",
+  UNAUTHORIZED: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.",
+  FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
+  CANNOT_CHANGE_SELF: "Không thể khóa, đổi quyền hoặc xóa chính tài khoản của bạn.",
   PDF_NO_TEXT: "PDF không có đủ chữ để phân tích (có thể là file ảnh scan).",
   PDF_UNREADABLE: "Không đọc được file PDF (file hỏng hoặc có mật khẩu).",
   PDF_BUSY: "Máy chủ đang xử lý nhiều file PDF, hãy thử lại sau ít phút.",
@@ -103,17 +150,29 @@ export class ApiError extends Error {
   }
 }
 
+// Token đăng nhập lưu trong localStorage của trình duyệt.
+const TOKEN_KEY = "studymate_token";
+export const getToken = () => (typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY));
+export const setToken = (token: string | null) =>
+  token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY);
+/** Sự kiện phát ra khi backend trả 401/khóa tài khoản, để AuthProvider đăng xuất. */
+export const LOGGED_OUT_EVENT = "studymate:logged-out";
+
 export async function api<T>(
   path: string,
   options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<{ data: T; meta?: ListMeta }> {
   // FormData (tải file) gửi nguyên, trình duyệt tự đặt Content-Type multipart.
   const isForm = options.body instanceof FormData;
+  const headers: Record<string, string> = {};
+  if (options.body && !isForm) headers["Content-Type"] = "application/json";
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   let response: Response;
   try {
     response = await fetch(`${baseUrl}/api/v1${path}`, {
       method: options.method ?? "GET",
-      headers: options.body && !isForm ? { "Content-Type": "application/json" } : undefined,
+      headers,
       body: isForm ? (options.body as FormData) : options.body ? JSON.stringify(options.body) : undefined,
       signal: options.signal,
     });
@@ -126,6 +185,10 @@ export async function api<T>(
   const json = await response.json().catch(() => null);
   if (!response.ok) {
     const code: string = json?.error?.code ?? "INTERNAL_ERROR";
+    if (token && (code === "UNAUTHORIZED" || code === "ACCOUNT_LOCKED")) {
+      setToken(null);
+      window.dispatchEvent(new Event(LOGGED_OUT_EVENT));
+    }
     const message =
       code === "VALIDATION_ERROR" ? json.error.message : (messages[code] ?? json?.error?.message);
     throw new ApiError(code, message ?? messages.INTERNAL_ERROR, json?.error?.details ?? null);

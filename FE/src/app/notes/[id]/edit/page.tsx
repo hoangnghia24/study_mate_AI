@@ -20,7 +20,8 @@ export default function EditNotePage() {
       <Link href={`/notes/${id}`} className="text-sm text-muted hover:text-ink">← Quay lại ghi chú</Link>
       <h1 className="mb-6 mt-2 text-3xl font-bold">Chỉnh sửa ghi chú</h1>
       {error && <p className="text-danger">{error}</p>}
-      {note && <NoteForm note={note} />}
+      {note && !note.isOwner && <p className="card p-6 text-danger">Chỉ chủ ghi chú mới được chỉnh sửa.</p>}
+      {note?.isOwner && <NoteForm note={note} />}
     </div>
   );
 }

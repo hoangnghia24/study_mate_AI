@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "StudyMate AI",
-  description: "Lưu ghi chú, tóm tắt bằng AI và luyện tập với quiz 5 câu.",
+  description: "Lưu ghi chú, tóm tắt bằng AI, chia sẻ và luyện tập với quiz do AI tạo.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
