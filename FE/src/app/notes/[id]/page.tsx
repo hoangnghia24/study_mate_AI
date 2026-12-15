@@ -8,7 +8,9 @@ import { SubjectBadge } from "@/components/SubjectBadge";
 import { useAuth } from "@/components/AuthProvider";
 import { useSubjects } from "@/components/SubjectsProvider";
 import { useToast } from "@/components/ToastProvider";
-import { AiSummary, api, errorText, isAborted, formatDate, formatDateTime, Note, Quiz } from "@/lib/api";
+import { AiSummary, api, ApiError, errorText, isAborted, formatDate, formatDateTime, Note, Quiz, QuizJob } from "@/lib/api";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export default function NoteDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +29,8 @@ export default function NoteDetailPage() {
   const [summaryError, setSummaryError] = useState("");
   const [creatingQuiz, setCreatingQuiz] = useState(false);
   const [quizError, setQuizError] = useState("");
+  // Tiến độ khi tạo quiz lớn chạy nền.
+  const [quizJob, setQuizJob] = useState<QuizJob | null>(null);
   // Số câu quiz người dùng chọn (1–100, mặc định 5).
   const [questionCount, setQuestionCount] = useState(5);
   const [sharing, setSharing] = useState(false);
@@ -56,15 +60,40 @@ export default function NoteDetailPage() {
     setQuizError("");
     waiting.current = new AbortController();
     try {
-      const res = await api<Quiz>(`/notes/${id}/quizzes`, {
+      const signal = waiting.current.signal;
+      // Quiz đến 10 câu trả về ngay; quiz lớn hơn trả về job chạy nền, cần hỏi tiến độ.
+      const res = await api<Quiz | QuizJob>(`/notes/${id}/quizzes`, {
         method: "POST",
         body: { count: questionCount },
-        signal: waiting.current.signal,
+        signal,
       });
-      router.push(`/quizzes/${res.data.id}`);
+      let quizId = res.data.id;
+      if ("status" in res.data) {
+        let job: QuizJob = res.data;
+        setQuizJob(job);
+        let failures = 0;
+        while (job.status === "running") {
+          await sleep(2000);
+          if (signal.aborted) throw new ApiError("ABORTED", "Đã hủy chờ.");
+          try {
+            job = (await api<QuizJob>(`/notes/quiz-jobs/${job.id}`, { signal })).data;
+            failures = 0;
+            setQuizJob(job);
+          } catch (e) {
+            // Mạng chập chờn thì thử lại vài lần trước khi báo lỗi.
+            if (isAborted(e) || ++failures >= 5 || (e instanceof ApiError && e.code === "NOT_FOUND")) throw e;
+          }
+        }
+        if (job.status === "failed" || !job.quizId) {
+          throw new ApiError(job.error?.code ?? "INTERNAL_ERROR", job.error?.message ?? "Không tạo được quiz.");
+        }
+        quizId = job.quizId;
+      }
+      router.push(`/quizzes/${quizId}`);
     } catch (e) {
       if (!isAborted(e)) setQuizError(errorText(e));
       setCreatingQuiz(false);
+      setQuizJob(null);
     }
   }
 
@@ -193,6 +222,14 @@ export default function NoteDetailPage() {
             <button onClick={createQuiz} disabled={creatingQuiz} className="btn-primary mt-1 w-full">
               {creatingQuiz ? "AI đang tạo quiz..." : "+ Tạo quiz mới"}
             </button>
+            {creatingQuiz && quizJob && (
+              <div className="mt-3">
+                <div className="h-2 overflow-hidden rounded-full bg-canvas">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${quizJob.progress}%` }} />
+                </div>
+                <p className="mt-1 text-[11px] text-muted">{quizJob.message} Bạn có thể rời trang, quiz vẫn được tạo và hiện trong lịch sử.</p>
+              </div>
+            )}
             {creatingQuiz && <button onClick={cancelWaiting} className="mt-2 w-full text-xs text-muted underline">Hủy chờ</button>}
           </section>
 

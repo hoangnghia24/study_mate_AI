@@ -3,7 +3,8 @@ import type { Types } from "mongoose";
 import multer from "multer";
 import { open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { generateQuiz, QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS, summarizeNote } from "../ai/index.js";
+import { generateQuiz, QUIZ_BATCH, QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS, summarizeNote } from "../ai/index.js";
+import { getQuizJob, startQuizJob } from "../quiz/quizJob.js";
 import { config } from "../config.js";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
@@ -233,6 +234,13 @@ notesRouter.post("/:id/summary", aiRateLimit, async (req, res) => {
   res.json({ data: aiSummary });
 });
 
+/** Tiến độ tạo quiz lớn (chỉ người tạo xem được). */
+notesRouter.get("/quiz-jobs/:jobId", async (req, res) => {
+  const job = getQuizJob(String(req.params.jobId), String(req.user!._id));
+  if (!job) throw notFound("quiz job");
+  res.json({ data: job });
+});
+
 /** Tạo quiz: body {count} = số câu (mặc định 5, tối đa QUIZ_MAX_QUESTIONS). Người được chia sẻ cũng tạo được. */
 notesRouter.post("/:id/quizzes", aiRateLimit, async (req, res) => {
   const raw = req.body?.count ?? 5;
@@ -242,6 +250,12 @@ notesRouter.post("/:id/quizzes", aiRateLimit, async (req, res) => {
   }
   const note = await findReadableNote(String(req.params.id), req.user!._id);
   assertLongEnough(note);
+  // Quiz lớn mất vài phút: chạy nền, trả 202 kèm job để frontend hỏi tiến độ (giống nhập PDF).
+  if (count > QUIZ_BATCH) {
+    const job = startQuizJob({ ownerId: String(req.user!._id), noteId: String(note._id), content: note.content, count });
+    res.status(202).json({ data: job });
+    return;
+  }
   const { questions, model } = await generateQuiz(note.content, count);
   const quiz = await Quiz.create({ note: note._id, owner: req.user!._id, questions, model });
   res.status(201).json({ data: publicQuiz(quiz) });

@@ -482,11 +482,27 @@ describe("Chọn số câu quiz", () => {
     noteId = (await createNote(await createSubject("Quiz nhiều câu"))).id;
   });
 
-  test("tạo quiz 100 câu (10 lượt AI)", async () => {
+  /** Quiz trên 10 câu chạy nền: POST trả 202 kèm job, hỏi tiến độ tới khi xong rồi lấy quiz. */
+  async function createBigQuiz(count: number) {
+    const started = await user.post(`${V}/notes/${noteId}/quizzes`).send({ count });
+    assert.equal(started.status, 202);
+    assert.equal(started.body.data.status, "running");
+    let job = started.body.data;
+    while (job.status === "running") {
+      await new Promise((r) => setTimeout(r, 20));
+      job = (await user.get(`${V}/notes/quiz-jobs/${job.id}`)).body.data;
+    }
+    assert.equal(job.status, "done");
+    assert.equal(job.progress, 100);
+    // Người khác không xem được tiến độ job.
+    assert.equal((await admin.get(`${V}/notes/quiz-jobs/${job.id}`)).status, 404);
+    return (await user.get(`${V}/quizzes/${job.quizId}`)).body.data;
+  }
+
+  test("tạo quiz 100 câu (10 lượt AI, chạy nền)", async () => {
     ollama.calls.length = 0;
-    const res = await user.post(`${V}/notes/${noteId}/quizzes`).send({ count: 100 });
-    assert.equal(res.status, 201);
-    assert.equal(new Set(res.body.data.questions.map((q: { question: string }) => q.question)).size, 100);
+    const quiz = await createBigQuiz(100);
+    assert.equal(new Set(quiz.questions.map((q: { question: string }) => q.question)).size, 100);
     assert.equal(ollama.calls.length, 10);
   });
 
@@ -495,9 +511,8 @@ describe("Chọn số câu quiz", () => {
     assert.equal(small.body.data.questions.length, 3);
 
     ollama.calls.length = 0;
-    const big = await user.post(`${V}/notes/${noteId}/quizzes`).send({ count: 25 });
-    assert.equal(big.status, 201);
-    const questions = big.body.data.questions.map((q: { question: string }) => q.question);
+    const big = await createBigQuiz(25);
+    const questions = big.questions.map((q: { question: string }) => q.question);
     assert.equal(questions.length, 25);
     assert.equal(new Set(questions).size, 25);
     assert.equal(ollama.calls.length, 3); // 10 + 10 + 5

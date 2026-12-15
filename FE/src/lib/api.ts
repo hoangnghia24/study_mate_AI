@@ -70,6 +70,17 @@ export type PdfImportJob = {
   error: { code: string; message: string } | null;
 };
 
+/** Job tạo quiz lớn (trên 10 câu) chạy nền ở backend. */
+export type QuizJob = {
+  id: string;
+  status: "running" | "done" | "failed";
+  message: string;
+  progress: number;
+  count: number;
+  quizId: string | null;
+  error: { code: string; message: string } | null;
+};
+
 export type Stats = {
   totals: {
     subjects: number;
@@ -135,6 +146,7 @@ const messages: Record<string, string> = {
   PDF_NO_TEXT: "PDF không có đủ chữ để phân tích (có thể là file ảnh scan).",
   PDF_UNREADABLE: "Không đọc được file PDF (file hỏng hoặc có mật khẩu).",
   PDF_BUSY: "Máy chủ đang xử lý nhiều file PDF, hãy thử lại sau ít phút.",
+  QUIZ_BUSY: "Máy chủ đang tạo nhiều quiz lớn, hãy thử lại sau ít phút.",
   INTERNAL_ERROR: "Máy chủ gặp lỗi. Hãy thử lại sau.",
   NETWORK_ERROR: "Không kết nối được máy chủ.",
 };

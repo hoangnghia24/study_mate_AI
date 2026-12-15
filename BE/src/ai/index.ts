@@ -38,7 +38,7 @@ const summarySchema = {
 export const QUIZ_MIN_QUESTIONS = 1;
 export const QUIZ_MAX_QUESTIONS = 100;
 /** Mỗi lần gọi AI tạo tối đa 10 câu: quiz dài được tạo thành nhiều lượt để JSON không bị cắt. */
-const QUIZ_BATCH = 10;
+export const QUIZ_BATCH = 10;
 
 const quizSchema = (count: number) => ({
   type: "object",
@@ -201,8 +201,11 @@ export async function summarizeNote(content: string) {
   return { points, model: config.ollamaModel };
 }
 
-/** Tạo quiz `count` câu (mặc định 5). Quá 10 câu thì chia nhiều lượt, lượt sau tránh trùng câu đã có. */
-export async function generateQuiz(content: string, count = 5) {
+/**
+ * Tạo quiz `count` câu (mặc định 5). Quá 10 câu thì chia nhiều lượt, lượt sau tránh trùng câu đã có.
+ * `onProgress(số câu đã có)` được gọi sau mỗi lượt, để job chạy nền báo tiến độ.
+ */
+export async function generateQuiz(content: string, count = 5, onProgress?: (done: number) => void) {
   const questions: QuizQuestion[] = [];
   const seen = new Set<string>();
   // Thêm vài lượt dự phòng nếu AI trả câu trùng với lượt trước.
@@ -236,6 +239,7 @@ export async function generateQuiz(content: string, count = 5) {
         questions.push(q);
       }
     }
+    onProgress?.(questions.length);
   }
   if (questions.length < count) {
     throw new AiError("AI_INVALID_OUTPUT", "AI không tạo đủ câu hỏi khác nhau. Hãy giảm số câu hoặc thử lại.");
