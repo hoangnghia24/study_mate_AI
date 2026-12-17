@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { Types } from "mongoose";
 import { Note } from "../models/Note.js";
 import { Subject } from "../models/Subject.js";
 import { ApiError, assertObjectId, notFound, toJson, validationError } from "../utils/http.js";
@@ -20,40 +21,41 @@ function readSubjectBody(body: unknown) {
   return { name: (name as string).trim(), color: color as string | undefined };
 }
 
-async function assertUniqueName(name: string, exceptId?: string) {
-  const existing = await Subject.findOne({ name }).collation(caseInsensitive);
+async function assertUniqueName(owner: Types.ObjectId, name: string, exceptId?: string) {
+  const existing = await Subject.findOne({ owner, name }).collation(caseInsensitive);
   if (existing && String(existing._id) !== exceptId) {
     throw validationError({ name: "Tên môn học đã tồn tại." });
   }
 }
 
-subjectsRouter.get("/", async (_req, res) => {
-  const subjects = await Subject.find().collation(caseInsensitive).sort({ name: 1 });
+// Mỗi người dùng chỉ thấy và sửa môn học của mình.
+subjectsRouter.get("/", async (req, res) => {
+  const subjects = await Subject.find({ owner: req.user!._id }).collation(caseInsensitive).sort({ name: 1 });
   res.json({ data: subjects.map(toJson) });
 });
 
 subjectsRouter.post("/", async (req, res) => {
   const input = readSubjectBody(req.body);
-  await assertUniqueName(input.name);
-  const subject = await Subject.create(input);
+  await assertUniqueName(req.user!._id, input.name);
+  const subject = await Subject.create({ ...input, owner: req.user!._id });
   res.status(201).json({ data: toJson(subject) });
 });
 
 subjectsRouter.put("/:id", async (req, res) => {
   assertObjectId(req.params.id, "subject");
   const input = readSubjectBody(req.body);
-  await assertUniqueName(input.name, req.params.id);
-  const subject = await Subject.findByIdAndUpdate(req.params.id, input, { new: true });
+  await assertUniqueName(req.user!._id, input.name, req.params.id);
+  const subject = await Subject.findOneAndUpdate({ _id: req.params.id, owner: req.user!._id }, input, { returnDocument: "after" });
   if (!subject) throw notFound("subject");
   res.json({ data: toJson(subject) });
 });
 
 subjectsRouter.delete("/:id", async (req, res) => {
   assertObjectId(req.params.id, "subject");
-  if (await Note.exists({ subject: req.params.id })) {
+  if (await Note.exists({ subject: req.params.id, owner: req.user!._id })) {
     throw new ApiError(409, "SUBJECT_IN_USE", "Không thể xóa môn học đang có ghi chú.");
   }
-  const subject = await Subject.findByIdAndDelete(req.params.id);
+  const subject = await Subject.findOneAndDelete({ _id: req.params.id, owner: req.user!._id });
   if (!subject) throw notFound("subject");
   res.status(204).end();
 });

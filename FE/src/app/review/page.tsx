@@ -1,0 +1,162 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api, errorText, formatDateTime, Mistake, MistakeResult } from "@/lib/api";
+
+type Meta = { total: number; notes: { noteId: string; noteTitle: string; count: number }[] };
+
+/**
+ * Ôn câu sai: các câu trả lời sai ở lần làm quiz gần nhất, gom từ mọi quiz.
+ * Trả lời lại đúng thì câu được đánh dấu đã thuộc và rời khỏi danh sách.
+ */
+export default function ReviewPage() {
+  const [mistakes, setMistakes] = useState<Mistake[] | null>(null);
+  const [meta, setMeta] = useState<Meta>({ total: 0, notes: [] });
+  const [noteId, setNoteId] = useState("");
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const [results, setResults] = useState<Record<string, MistakeResult>>({});
+  const [error, setError] = useState("");
+
+  /** Tải danh sách (gọi lại sau khi đổi bộ lọc hoặc bấm "Làm mới"). */
+  function load(filter: string) {
+    api<Mistake[], Meta>(`/review/mistakes${filter ? `?noteId=${filter}` : ""}`)
+      .then((res) => {
+        setMistakes(res.data);
+        setResults({});
+        setSelected({});
+        // Bộ lọc giữ danh sách ghi chú của lần tải không lọc.
+        if (!filter && res.meta) setMeta(res.meta);
+      })
+      .catch((e) => setError(errorText(e)));
+  }
+
+  useEffect(() => {
+    api<Mistake[], Meta>("/review/mistakes")
+      .then((res) => {
+        setMistakes(res.data);
+        if (res.meta) setMeta(res.meta);
+      })
+      .catch((e) => setError(errorText(e)));
+  }, []);
+
+  async function check(m: Mistake) {
+    const key = selected[m.questionId];
+    if (!key) return;
+    try {
+      const res = await api<MistakeResult>(`/review/mistakes/${m.questionId}`, { method: "POST", body: { selectedKey: key } });
+      setResults((r) => ({ ...r, [m.questionId]: res.data }));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
+  if (error) return <p className="card p-6 text-danger">{error}</p>;
+
+  const fixed = Object.values(results).filter((r) => r.isCorrect).length;
+
+  return (
+    <div>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold">Ôn câu sai</h1>
+          <p className="mt-1 text-sm text-muted">
+            Các câu bạn trả lời sai ở lần làm quiz gần nhất. Trả lời đúng lại thì câu được đánh dấu đã thuộc.
+          </p>
+        </div>
+        {meta.notes.length > 1 && (
+          <select
+            className="input w-auto"
+            value={noteId}
+            onChange={(e) => {
+              setNoteId(e.target.value);
+              load(e.target.value);
+            }}
+            aria-label="Lọc theo ghi chú"
+          >
+            <option value="">Tất cả ghi chú ({meta.total})</option>
+            {meta.notes.map((n) => (
+              <option key={n.noteId} value={n.noteId}>{n.noteTitle} ({n.count})</option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {mistakes === null && <p className="text-sm text-muted">Đang tải...</p>}
+      {mistakes?.length === 0 && (
+        <div className="card p-8 text-center">
+          <p className="text-4xl">🌟</p>
+          <p className="mt-3 text-lg font-bold">Không có câu sai nào cần ôn</p>
+          <p className="mt-1 text-sm text-muted">Làm quiz ở các ghi chú, câu trả lời sai sẽ được gom về đây.</p>
+          <Link href="/notes" className="btn-primary mt-5">Đến ghi chú</Link>
+        </div>
+      )}
+      {mistakes && mistakes.length > 0 && (
+        <>
+          <div className="card mb-6 flex flex-wrap items-center gap-6 p-4 text-sm">
+            <span><b className="text-2xl text-danger">{mistakes.length - fixed}</b> câu cần ôn</span>
+            <span><b className="text-2xl text-success">{fixed}</b> câu vừa sửa đúng</span>
+            {Object.keys(results).length > 0 && (
+              <button className="btn-outline ml-auto" onClick={() => load(noteId)}>Làm mới danh sách</button>
+            )}
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {mistakes.map((m, i) => {
+              const result = results[m.questionId];
+              return (
+                <div key={m.questionId} className={`card p-5 ${result?.isCorrect ? "border-success" : ""}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="badge bg-red-50 text-danger">Câu {i + 1}</span>
+                    <Link href={`/notes/${m.noteId}`} className="truncate text-xs text-muted hover:text-primary">📝 {m.noteTitle}</Link>
+                  </div>
+                  <p className="mb-3 mt-2 text-sm font-semibold">{m.question}</p>
+                  <div className="space-y-2">
+                    {m.options.map((o) => {
+                      const isPicked = selected[m.questionId] === o.key;
+                      const style = result
+                        ? o.key === result.correctKey
+                          ? "border-success bg-primary-soft"
+                          : isPicked
+                            ? "border-danger bg-red-50"
+                            : "border-line opacity-60"
+                        : isPicked
+                          ? "border-primary bg-primary-soft"
+                          : "border-line hover:bg-canvas";
+                      return (
+                        <button
+                          key={o.key}
+                          disabled={!!result}
+                          onClick={() => setSelected((s) => ({ ...s, [m.questionId]: o.key }))}
+                          className={`flex w-full gap-2 rounded-lg border px-3 py-2 text-left text-sm ${style}`}
+                        >
+                          <span className="font-semibold">{o.key}.</span> {o.text}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {result ? (
+                    <div className={`mt-3 rounded-lg px-3 py-2 text-xs ${result.isCorrect ? "bg-primary-soft text-success" : "bg-red-50 text-danger"}`}>
+                      <p className="font-semibold">
+                        {result.isCorrect ? "✓ Chính xác! Câu này đã được đánh dấu đã thuộc." : `✗ Chưa đúng. Đáp án đúng: ${result.correctKey}`}
+                      </p>
+                      {result.explanation && <p className="mt-1 text-ink">{result.explanation}</p>}
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-muted">
+                        Lần trước chọn {m.lastSelectedKey} · {formatDateTime(m.lastWrongAt)}
+                      </span>
+                      <button className="btn-primary px-3 py-1.5" disabled={!selected[m.questionId]} onClick={() => check(m)}>
+                        Kiểm tra
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

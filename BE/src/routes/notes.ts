@@ -1,12 +1,17 @@
 import { Router } from "express";
+import type { Types } from "mongoose";
 import multer from "multer";
 import { open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { generateQuiz, summarizeNote } from "../ai/index.js";
+import { generateQuiz, QUIZ_BATCH, QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS, summarizeNote } from "../ai/index.js";
+import { getQuizJob, startQuizJob } from "../quiz/quizJob.js";
 import { config } from "../config.js";
 import { Note } from "../models/Note.js";
+import { FlashcardDeck } from "../models/FlashcardDeck.js";
+import { NoteQuestion } from "../models/NoteQuestion.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
+import { User } from "../models/User.js";
 import { getImportJob, startImportJob } from "../pdf/importJob.js";
 import { accentInsensitiveRegex } from "../utils/search.js";
 import { aiRateLimit } from "../utils/rateLimit.js";
@@ -16,14 +21,41 @@ import { publicQuiz } from "./quizzes.js";
 export const notesRouter = Router();
 
 type NoteDoc = InstanceType<typeof Note>;
+type Id = Types.ObjectId | string;
 
-/** subject (Mongo) → subjectId (API). */
-function noteJson(note: NoteDoc) {
-  const { subject, ...rest } = toJson(note);
-  return { ...rest, subjectId: String(subject) };
+/** Id của một tham chiếu dù đã populate hay chưa. */
+const refId = (value: unknown) => String((value as { _id?: unknown })?._id ?? value);
+
+/** Lấy kèm tên môn, chủ ghi chú và người được chia sẻ để trả về cho frontend. */
+const POPULATE = [
+  { path: "subject", select: "name color" },
+  { path: "owner", select: "name email" },
+  { path: "sharedWith", select: "name email" },
+];
+
+type Ref = { _id: unknown; name?: string; email?: string; color?: string } | null;
+
+/**
+ * Ghi chú → JSON: subjectId + subject {id,name,color} (người được chia sẻ không có môn này trong danh sách),
+ * owner {id,name}, isOwner; sharedWith chỉ trả cho chủ ghi chú.
+ */
+function noteJson(note: { toObject: () => Record<string, unknown> }, userId: string) {
+  const { subject, owner, sharedWith, ...rest } = toJson(note) as Record<string, unknown> & {
+    subject: Ref; owner: Ref; sharedWith: Ref[];
+  };
+  const ownerId = String(owner?._id ?? owner);
+  const isOwner = ownerId === userId;
+  return {
+    ...rest,
+    subjectId: String(subject?._id ?? subject),
+    subject: subject?.name ? { id: String(subject._id), name: subject.name, color: subject.color } : null,
+    owner: { id: ownerId, name: owner?.name ?? "" },
+    isOwner,
+    sharedWith: isOwner ? sharedWith.map((u) => ({ id: String(u?._id ?? u), name: u?.name ?? "", email: u?.email ?? "" })) : [],
+  };
 }
 
-async function readNoteBody(body: unknown) {
+async function readNoteBody(body: unknown, userId: Id) {
   const { title, content, subjectId } = (body ?? {}) as Record<string, unknown>;
   const errors: Record<string, string> = {};
   if (typeof title !== "string" || !title.trim() || title.trim().length > 150) {
@@ -32,32 +64,48 @@ async function readNoteBody(body: unknown) {
   if (typeof content !== "string" || !content.trim() || content.length > 20000) {
     errors.content = "Nội dung bắt buộc, 1–20.000 ký tự.";
   }
-  if (typeof subjectId !== "string" || !(await Subject.exists({ _id: subjectId }).catch(() => null))) {
+  if (typeof subjectId !== "string" || !(await subjectExists(subjectId, userId))) {
     errors.subjectId = "Môn học không tồn tại.";
   }
   if (Object.keys(errors).length) throw validationError(errors);
   return { title: (title as string).trim(), content: content as string, subject: subjectId as string };
 }
 
-async function findNote(id: string) {
+const subjectExists = (id: string, owner: Id) =>
+  Subject.exists({ _id: id, owner }).catch(() => null);
+
+/** Ghi chú mà người dùng được xem: của mình hoặc được chia sẻ. */
+export async function findReadableNote(id: string, userId: Id) {
   assertObjectId(id, "note");
-  const note = await Note.findById(id);
+  const note = await Note.findOne({ _id: id, $or: [{ owner: userId }, { sharedWith: userId }] });
   if (!note) throw notFound("note");
+  await note.populate(POPULATE);
   return note;
 }
 
-function assertLongEnough(note: NoteDoc) {
+/** Ghi chú của chính mình (được sửa, xóa, tóm tắt, chia sẻ). */
+async function findOwnNote(id: string, userId: Id) {
+  const note = await findReadableNote(id, userId);
+  if (refId(note.owner) !== String(userId)) {
+    throw new ApiError(403, "FORBIDDEN", "Chỉ chủ ghi chú mới được thực hiện thao tác này.");
+  }
+  return note;
+}
+
+export function assertLongEnough(note: NoteDoc) {
   if (note.content.trim().length < 50) {
     throw new ApiError(422, "NOTE_CONTENT_TOO_SHORT", "Nội dung ghi chú cần ít nhất 50 ký tự để dùng AI.");
   }
 }
 
+/** scope=mine (mặc định): ghi chú của tôi; scope=shared: ghi chú người khác chia sẻ cho tôi. */
 notesRouter.get("/", async (req, res) => {
-  const { subjectId, q } = req.query;
+  const { subjectId, q, scope } = req.query;
+  const me = req.user!._id;
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
 
-  const filter: Record<string, unknown> = {};
+  const filter: Record<string, unknown> = scope === "shared" ? { sharedWith: me } : { owner: me };
   if (typeof subjectId === "string" && subjectId) filter.subject = subjectId;
   if (typeof q === "string" && q.trim()) {
     const pattern = accentInsensitiveRegex(q);
@@ -65,15 +113,17 @@ notesRouter.get("/", async (req, res) => {
   }
 
   const [notes, total] = await Promise.all([
-    Note.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit),
+    Note.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit).populate(POPULATE),
     Note.countDocuments(filter),
   ]);
-  res.json({ data: notes.map(noteJson), meta: { page, limit, total } });
+  res.json({ data: notes.map((n) => noteJson(n, String(me))), meta: { page, limit, total } });
 });
 
 notesRouter.post("/", async (req, res) => {
-  const note = await Note.create(await readNoteBody(req.body));
-  res.status(201).json({ data: noteJson(note) });
+  const me = req.user!._id;
+  const note = await Note.create({ ...(await readNoteBody(req.body, me)), owner: me });
+  await note.populate(POPULATE);
+  res.status(201).json({ data: noteJson(note, String(me)) });
 });
 
 // PDF lưu tạm xuống đĩa (không giữ file nặng trong RAM), job xử lý xong sẽ xóa file.
@@ -105,12 +155,13 @@ notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (re
     const errors: Record<string, string> = {};
     if (!file) errors.file = "Hãy chọn một file PDF.";
     else if (!(await isPdfFile(file.path))) errors.file = "Chỉ hỗ trợ file PDF.";
-    if (typeof subjectId !== "string" || !(await Subject.exists({ _id: subjectId }).catch(() => null))) {
+    if (typeof subjectId !== "string" || !(await subjectExists(subjectId, req.user!._id))) {
       errors.subjectId = "Môn học không tồn tại.";
     }
     if (Object.keys(errors).length) throw validationError(errors);
 
     const job = startImportJob({
+      ownerId: String(req.user!._id),
       filePath: file!.path,
       fileName: Buffer.from(file!.originalname, "latin1").toString("utf8"),
       subjectId: subjectId as string,
@@ -124,31 +175,63 @@ notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (re
 });
 
 notesRouter.get("/import-pdf/:jobId", (req, res) => {
-  const job = getImportJob(String(req.params.jobId));
+  const job = getImportJob(String(req.params.jobId), String(req.user!._id));
   if (!job) throw notFound("import job");
   res.json({ data: job });
 });
 
 notesRouter.get("/:id", async (req, res) => {
-  res.json({ data: noteJson(await findNote(String(req.params.id))) });
+  const me = req.user!._id;
+  res.json({ data: noteJson(await findReadableNote(String(req.params.id), me), String(me)) });
 });
 
 notesRouter.put("/:id", async (req, res) => {
-  const note = await findNote(String(req.params.id));
-  note.set(await readNoteBody(req.body));
+  const me = req.user!._id;
+  const note = await findOwnNote(String(req.params.id), me);
+  note.set(await readNoteBody(req.body, me));
   await note.save();
-  res.json({ data: noteJson(note) });
+  await note.populate(POPULATE);
+  res.json({ data: noteJson(note, String(me)) });
 });
 
 notesRouter.delete("/:id", async (req, res) => {
-  const note = await findNote(String(req.params.id));
-  await Quiz.deleteMany({ note: note._id });
+  const note = await findOwnNote(String(req.params.id), req.user!._id);
+  await Promise.all([
+    Quiz.deleteMany({ note: note._id }),
+    FlashcardDeck.deleteMany({ note: note._id }),
+    NoteQuestion.deleteMany({ note: note._id }),
+  ]);
   await note.deleteOne();
   res.status(204).end();
 });
 
+/** Chia sẻ (chỉ xem) cho tài khoản khác theo email. */
+notesRouter.post("/:id/share", async (req, res) => {
+  const me = req.user!._id;
+  const note = await findOwnNote(String(req.params.id), me);
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const target = email ? await User.findOne({ email }) : null;
+  if (!target) throw validationError({ email: "Không tìm thấy tài khoản với email này." });
+  if (String(target._id) === String(me)) throw validationError({ email: "Không thể chia sẻ cho chính bạn." });
+  await Note.updateOne({ _id: note._id }, { $addToSet: { sharedWith: target._id } });
+  res.json({ data: noteJson(await findReadableNote(String(note._id), me), String(me)) });
+});
+
+/** Chủ ghi chú bỏ chia sẻ với một người, hoặc người được chia sẻ tự rời khỏi ghi chú. */
+notesRouter.delete("/:id/share/:userId", async (req, res) => {
+  const me = String(req.user!._id);
+  const note = await findReadableNote(String(req.params.id), me);
+  const userId = String(req.params.userId);
+  if (refId(note.owner) !== me && userId !== me) {
+    throw new ApiError(403, "FORBIDDEN", "Chỉ chủ ghi chú mới được thực hiện thao tác này.");
+  }
+  assertObjectId(userId, "user");
+  await Note.updateOne({ _id: note._id }, { $pull: { sharedWith: userId } });
+  res.status(204).end();
+});
+
 notesRouter.post("/:id/summary", aiRateLimit, async (req, res) => {
-  const note = await findNote(String(req.params.id));
+  const note = await findOwnNote(String(req.params.id), req.user!._id);
   assertLongEnough(note);
   const { points, model } = await summarizeNote(note.content);
   const aiSummary = { points, model, generatedAt: new Date() };
@@ -157,10 +240,29 @@ notesRouter.post("/:id/summary", aiRateLimit, async (req, res) => {
   res.json({ data: aiSummary });
 });
 
+/** Tiến độ tạo quiz lớn (chỉ người tạo xem được). */
+notesRouter.get("/quiz-jobs/:jobId", async (req, res) => {
+  const job = getQuizJob(String(req.params.jobId), String(req.user!._id));
+  if (!job) throw notFound("quiz job");
+  res.json({ data: job });
+});
+
+/** Tạo quiz: body {count} = số câu (mặc định 5, tối đa QUIZ_MAX_QUESTIONS). Người được chia sẻ cũng tạo được. */
 notesRouter.post("/:id/quizzes", aiRateLimit, async (req, res) => {
-  const note = await findNote(String(req.params.id));
+  const raw = req.body?.count ?? 5;
+  const count = Number(raw);
+  if (!Number.isInteger(count) || count < QUIZ_MIN_QUESTIONS || count > QUIZ_MAX_QUESTIONS) {
+    throw validationError({ count: `Số câu hỏi phải từ ${QUIZ_MIN_QUESTIONS} đến ${QUIZ_MAX_QUESTIONS}.` });
+  }
+  const note = await findReadableNote(String(req.params.id), req.user!._id);
   assertLongEnough(note);
-  const { questions, model } = await generateQuiz(note.content);
-  const quiz = await Quiz.create({ note: note._id, questions, model });
+  // Quiz lớn mất vài phút: chạy nền, trả 202 kèm job để frontend hỏi tiến độ (giống nhập PDF).
+  if (count > QUIZ_BATCH) {
+    const job = startQuizJob({ ownerId: String(req.user!._id), noteId: String(note._id), content: note.content, count });
+    res.status(202).json({ data: job });
+    return;
+  }
+  const { questions, model } = await generateQuiz(note.content, count);
+  const quiz = await Quiz.create({ note: note._id, owner: req.user!._id, questions, model });
   res.status(201).json({ data: publicQuiz(quiz) });
 });

@@ -1,7 +1,7 @@
 /** Unit test validator đầu ra AI (AI-05): dữ liệu lỗi cố ý phải bị loại. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { languageRule, shuffleOptions, validateKeyPoints, validatePartPoints, validateQuiz, validateSummary } from "../src/ai/index.js";
+import { languageRule, shuffleOptions, splitForQuiz, validateAnswer, validateFlashcards, validateKeyPoints, validatePartPoints, validateQuiz, validateSummary } from "../src/ai/index.js";
 
 const question = (i: number, overrides: Record<string, unknown> = {}) => ({
   question: `Câu ${i}?`,
@@ -17,7 +17,11 @@ describe("validateQuiz", () => {
   test("hợp lệ: 5 câu, 4 lựa chọn A–D", () => assert.ok(validateQuiz(quiz(five()))));
   test("không phải JSON object", () => assert.equal(validateQuiz(null), null));
   test("thiếu câu (4 câu)", () => assert.equal(validateQuiz(quiz(five().slice(1))), null));
-  test("thừa câu (6 câu)", () => assert.equal(validateQuiz(quiz([...five(), question(6)])), null));
+  test("thừa câu (6 câu): lấy 5 câu đầu", () => assert.equal(validateQuiz(quiz([...five(), question(6)]))?.length, 5));
+  test("chọn số câu: 3 câu hợp lệ khi count = 3, thiếu khi count = 10", () => {
+    assert.equal(validateQuiz(quiz(five().slice(0, 3)), 3)?.length, 3);
+    assert.equal(validateQuiz(quiz(five()), 10), null);
+  });
   test("chỉ 3 lựa chọn", () => {
     const qs = five();
     qs[0] = question(1, { options: qs[0].options.slice(0, 3) });
@@ -89,5 +93,35 @@ describe("Chỉnh prompt sau AI-06", () => {
       assert.deepEqual(s.options.map((o) => o.key), ["A", "B", "C", "D"]);
       assert.equal(s.options.find((o) => o.key === s.correctKey)!.text, correctText);
     }
+  });
+});
+
+describe("splitForQuiz (quiz lớn hỏi lần lượt từng đoạn của ghi chú dài)", () => {
+  test("ghi chú ngắn giữ nguyên 1 đoạn", () => {
+    assert.deepEqual(splitForQuiz("Một ghi chú ngắn.", 10), ["Một ghi chú ngắn."]);
+  });
+  test("ghi chú dài chia theo dòng, không mất chữ nào", () => {
+    const content = Array.from({ length: 40 }, (_, i) => `Dòng ${i} `.repeat(30)).join("\n");
+    const parts = splitForQuiz(content, 10);
+    assert.ok(parts.length > 1 && parts.length <= 10);
+    assert.equal(parts.join("\n"), content);
+  });
+});
+
+describe("validateFlashcards / validateAnswer (tính năng mới)", () => {
+  const cards = (n: number) => Array.from({ length: n }, (_, i) => ({ front: `Thẻ ${i}`, back: `Nghĩa ${i}` }));
+  test("bộ thẻ hợp lệ, thừa thì cắt bớt", () => {
+    assert.equal(validateFlashcards({ cards: cards(12) }, 10)?.length, 10);
+  });
+  test("thiếu thẻ, mặt rỗng hoặc trùng mặt trước thì loại", () => {
+    assert.equal(validateFlashcards({ cards: cards(4) }, 5), null);
+    assert.equal(validateFlashcards({ cards: [...cards(4), { front: " ", back: "x" }] }, 5), null);
+    assert.equal(validateFlashcards({ cards: [...cards(4), { front: "THẺ 0", back: "x" }] }, 5), null);
+    assert.equal(validateFlashcards(null, 5), null);
+  });
+  test("câu trả lời cần answer là chữ và found là boolean", () => {
+    assert.deepEqual(validateAnswer({ answer: " Có. ", found: true }), { answer: "Có.", found: true });
+    assert.equal(validateAnswer({ answer: "", found: true }), null);
+    assert.equal(validateAnswer({ answer: "Có", found: "yes" }), null);
   });
 });

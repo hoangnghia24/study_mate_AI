@@ -2,20 +2,27 @@ import { Router } from "express";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
+import { findMistakes } from "./review.js";
 
-/** Thống kê cho trang Tổng quan: số ghi chú, quiz, lần làm và điểm trung bình theo môn. */
+/** Thống kê cá nhân cho trang Tổng quan: số ghi chú, quiz, lần làm và điểm trung bình theo môn. */
 export const statsRouter = Router();
 
 const percent = (score: number, total: number) => (total ? Math.round((score / total) * 100) : null);
 
-statsRouter.get("/", async (_req, res) => {
+statsRouter.get("/", async (req, res) => {
+  const me = req.user!._id;
   const [subjects, notes, quizzes] = await Promise.all([
-    Subject.find().sort({ name: 1 }).lean(),
-    Note.find({}, { title: 1, subject: 1, aiSummary: 1 }).lean(),
-    Quiz.find({}, { note: 1, attempts: 1 }).lean(),
+    Subject.find({ owner: me }).sort({ name: 1 }).lean(),
+    Note.find({ owner: me }, { title: 1, subject: 1, aiSummary: 1 }).lean(),
+    Quiz.find({ owner: me }, { note: 1, attempts: 1 }).lean(),
   ]);
+  // Quiz làm trên ghi chú được chia sẻ: lấy thêm tiêu đề ghi chú đó.
+  const sharedNotes = await Note.find(
+    { _id: { $in: quizzes.map((q) => q.note) }, owner: { $ne: me } },
+    { title: 1, subject: 1, aiSummary: 1 },
+  ).lean();
 
-  const noteById = new Map(notes.map((n) => [String(n._id), n]));
+  const noteById = new Map([...notes, ...sharedNotes].map((n) => [String(n._id), n]));
   const bySubject = new Map(
     subjects.map((s) => [
       String(s._id),
@@ -63,6 +70,8 @@ statsRouter.get("/", async (_req, res) => {
         quizzes: quizzes.length,
         attempts: attempts.length,
         averageScore: percent(score, total),
+        // Số câu đang sai cần ôn lại (trang "Ôn câu sai").
+        mistakes: (await findMistakes(me)).length,
       },
       bySubject: [...bySubject.values()].map(({ score, total, ...row }) => ({ ...row, averageScore: percent(score, total) })),
       recentAttempts: attempts.slice(0, 5),

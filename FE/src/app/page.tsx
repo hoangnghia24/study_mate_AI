@@ -39,6 +39,15 @@ export default function DashboardPage() {
         <Link href="/notes/new" className="btn-primary">+ Tạo ghi chú</Link>
       </div>
 
+      {totals.mistakes > 0 && (
+        <Link href="/review" className="card mb-6 flex items-center justify-between gap-4 border-amber-200 bg-amber-50 p-4 hover:shadow-sm">
+          <span className="text-sm">
+            🎯 Bạn có <b>{totals.mistakes} câu trả lời sai</b> cần ôn lại.
+          </span>
+          <span className="shrink-0 text-sm font-semibold text-warning">Ôn ngay →</span>
+        </Link>
+      )}
+
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Ghi chú" value={totals.notes} hint={`${totals.subjects} môn học`} />
         <StatCard label="Đã tóm tắt AI" value={totals.notesWithSummary} hint={`trên ${totals.notes} ghi chú`} />

@@ -1,28 +1,31 @@
 /**
- * Nhập PDF nặng chạy nền (job), để request không bị treo nhiều phút.
+ * Nhập PDF nặng (tài liệu ~100 trang, giáo trình) chạy nền (job), để request không bị treo nhiều phút.
  *
- * - Đọc chữ theo từng lô nhỏ trang và nhường event loop giữa các lô → server vẫn trả lời request khác.
- * - Chia tài liệu thành tối đa PDF_MAX_PARTS phần rải đều theo số trang; mỗi phần chỉ đọc tới khi đủ
- *   ~8.000 ký tự → file 1.000 trang không phải trích hết chữ, AI vẫn thấy được cả tài liệu.
- * - AI rút ý chính từng phần (map), rồi gộp thành ý chính chung (reduce).
+ * - Đọc chữ của TẤT CẢ các trang theo lô nhỏ và nhường event loop giữa các lô → server vẫn trả lời request khác.
+ * - Cắt chữ thành các phần ~12.000 ký tự theo thứ tự trang. Tối đa PDF_MAX_PARTS phần (mặc định 40 ≈ 480.000 ký tự,
+ *   đủ cho PDF 100–200 trang); sách dài hơn thì AI đọc 40 phần rải đều.
+ * - AI rút ý chính từng phần (map). Nhiều phần thì gộp vài phần liền nhau thành ý chính của từng chương,
+ *   rồi gộp các chương thành ý chính chung (reduce 2 tầng), để mỗi lần gọi AI không quá dài.
  * - Mỗi lúc chỉ xử lý 1 file để không làm quá tải laptop chạy Ollama; tối đa 3 file chờ.
  */
 import { randomUUID } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { PDFParse } from "pdf-parse";
-import { AiError, extractKeyPoints, extractPartPoints, mergeKeyPoints } from "../ai/index.js";
+import { AiError, extractKeyPoints, extractPartPoints, mergeKeyPoints, mergeSectionPoints } from "../ai/index.js";
 import { config } from "../config.js";
 import { Note } from "../models/Note.js";
 import { ApiError } from "../utils/http.js";
 
-/** Số ký tự mỗi phần gửi cho AI (vừa num_ctx 8192 của model local). */
-export const PART_CHARS = 8000;
+/** Số ký tự mỗi phần gửi cho AI (vừa num_ctx 16384 của model local). */
+export const PART_CHARS = 12000;
+/** Quá số phần này thì gộp vài phần thành 1 chương trước khi tổng hợp. */
+const MAX_SECTIONS = 8;
 /** Số trang trích chữ mỗi lần, sau đó nhường event loop. */
-const PAGES_PER_BATCH = 5;
+const PAGES_PER_BATCH = 10;
 /** Số job tối đa đang chạy + đang chờ. */
 const MAX_JOBS_IN_QUEUE = 3;
-/** Giữ trạng thái job trong bộ nhớ 30 phút để frontend hỏi lại. */
-const JOB_TTL_MS = 30 * 60_000;
+/** Giữ trạng thái job trong bộ nhớ 60 phút để frontend hỏi lại. */
+const JOB_TTL_MS = 60 * 60_000;
 const NOTE_MAX_CHARS = 20000;
 
 export type PdfPart = { fromPage: number; toPage: number; text: string };
@@ -30,7 +33,7 @@ export type PdfPart = { fromPage: number; toPage: number; text: string };
 export type PdfText = {
   totalPages: number;
   parts: PdfPart[];
-  /** true nếu AI không đọc được toàn bộ chữ của tài liệu (đọc mẫu). */
+  /** true nếu tài liệu quá dài, AI chỉ đọc các phần rải đều (không đọc hết). */
   sampled: boolean;
 };
 
@@ -40,14 +43,11 @@ function cleanText(text: string) {
   return text.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/**
- * Trích chữ từ PDF thành tối đa `maxParts` phần, mỗi phần ≤ PART_CHARS ký tự.
- * Phần nhỏ liền nhau được gộp lại để giảm số lần gọi AI.
- */
+/** Trích chữ toàn bộ PDF rồi cắt thành các phần ≤ PART_CHARS ký tự theo thứ tự trang. */
 export async function readPdfParts(
   data: Uint8Array,
   maxParts: number,
-  onProgress?: (done: number, total: number) => void,
+  onProgress?: (donePages: number, totalPages: number) => void,
 ): Promise<PdfText> {
   const parser = new PDFParse({ data });
   try {
@@ -58,45 +58,46 @@ export async function readPdfParts(
       throw new ApiError(422, "PDF_UNREADABLE", "Không đọc được file PDF (file hỏng hoặc có mật khẩu).");
     }
 
-    const sectionCount = Math.max(1, Math.min(maxParts, totalPages));
-    const sections: PdfPart[] = [];
-    let sampled = false;
-
-    for (let s = 0; s < sectionCount; s++) {
-      const from = Math.floor((s * totalPages) / sectionCount) + 1;
-      const to = Math.floor(((s + 1) * totalPages) / sectionCount);
-      let text = "";
-      let page = from;
-      while (page <= to && text.length < PART_CHARS) {
-        const last = Math.min(to, page + PAGES_PER_BATCH - 1);
-        try {
-          const result = await parser.getText({ first: page, last, pageJoiner: "" });
-          text += result.pages.map((p) => p.text).join("\n") + "\n";
-        } catch (error) {
-          // Trang lỗi thì bỏ qua, vẫn đọc các trang còn lại.
-          console.warn(`Skip unreadable PDF pages ${page}-${last}:`, error instanceof Error ? error.message : error);
+    const chunks: PdfPart[] = [];
+    let current: PdfPart | null = null;
+    const addPage = (page: number, text: string) => {
+      // Trang quá dài (hiếm) thì cắt nhỏ.
+      for (let i = 0; i < text.length; i += PART_CHARS) {
+        const piece = text.slice(i, i + PART_CHARS);
+        if (current && current.text.length + piece.length + 1 > PART_CHARS) {
+          chunks.push(current);
+          current = null;
         }
-        page = last + 1;
-        await nextTick();
+        if (current) {
+          current.text += "\n" + piece;
+          current.toPage = page;
+        } else {
+          current = { fromPage: page, toPage: page, text: piece };
+        }
       }
-      text = cleanText(text);
-      if (page <= to || text.length > PART_CHARS) sampled = true;
-      if (text) sections.push({ fromPage: from, toPage: page - 1, text: text.slice(0, PART_CHARS) });
-      onProgress?.(s + 1, sectionCount);
-    }
+    };
 
-    // Gộp các phần ngắn liền nhau (ví dụ PDF mỏng) để AI đọc ít lần hơn.
-    const parts: PdfPart[] = [];
-    for (const section of sections) {
-      const prev = parts.at(-1);
-      if (prev && prev.text.length + section.text.length + 2 <= PART_CHARS) {
-        prev.text += "\n\n" + section.text;
-        prev.toPage = section.toPage;
-      } else {
-        parts.push({ ...section });
+    for (let first = 1; first <= totalPages; first += PAGES_PER_BATCH) {
+      const last = Math.min(totalPages, first + PAGES_PER_BATCH - 1);
+      try {
+        const result = await parser.getText({ first, last, pageJoiner: "" });
+        result.pages.forEach((p, i) => {
+          const text = cleanText(p.text);
+          if (text) addPage(p.num ?? first + i, text);
+        });
+      } catch (error) {
+        // Trang lỗi thì bỏ qua, vẫn đọc các trang còn lại.
+        console.warn(`Skip unreadable PDF pages ${first}-${last}:`, error instanceof Error ? error.message : error);
       }
+      onProgress?.(last, totalPages);
+      await nextTick();
     }
-    return { totalPages, parts, sampled };
+    if (current) chunks.push(current);
+
+    // Sách quá dài: chọn maxParts phần rải đều từ đầu tới cuối.
+    if (chunks.length <= maxParts) return { totalPages, parts: chunks, sampled: false };
+    const parts = Array.from({ length: maxParts }, (_, i) => chunks[Math.floor((i * chunks.length) / maxParts)]);
+    return { totalPages, parts, sampled: true };
   } finally {
     await parser.destroy();
   }
@@ -117,14 +118,16 @@ export type ImportJob = {
   createdAt: string;
 };
 
-type ImportInput = { filePath: string; fileName: string; subjectId: string; title?: string };
+type ImportInput = { ownerId: string; filePath: string; fileName: string; subjectId: string; title?: string };
 
 const jobs = new Map<string, ImportJob>();
+/** jobId → id người tải file (người khác không xem được tiến độ). */
+const jobOwners = new Map<string, string>();
 let queue: Promise<void> = Promise.resolve();
 let jobsInQueue = 0;
 
-export function getImportJob(id: string) {
-  return jobs.get(id) ?? null;
+export function getImportJob(id: string, ownerId: string) {
+  return jobOwners.get(id) === ownerId ? (jobs.get(id) ?? null) : null;
 }
 
 /** Đưa file vào hàng đợi, trả về job ngay để frontend theo dõi tiến độ. */
@@ -143,6 +146,7 @@ export function startImportJob(input: ImportInput): ImportJob {
     createdAt: new Date().toISOString(),
   };
   jobs.set(job.id, job);
+  jobOwners.set(job.id, input.ownerId);
   jobsInQueue++;
   queue = queue.then(() => runJob(job, input));
   return job;
@@ -152,13 +156,21 @@ function update(job: ImportJob, status: JobStatus, message: string, progress: nu
   Object.assign(job, { status, message, progress: Math.round(progress) });
 }
 
+/** Chia danh sách thành các nhóm liền nhau, mỗi nhóm `size` phần tử. */
+function groupsOf<T>(items: T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+}
+
+/** Ý chính của một chương (nhóm phần liền nhau) để ghi vào phần "chi tiết" của ghi chú. */
+export type Section = { fromPage: number; toPage: number; points: string[] };
+
 async function runJob(job: ImportJob, input: ImportInput) {
   const startedAt = Date.now();
   try {
     update(job, "reading", "Đang đọc chữ trong file PDF...", 2);
     const data = new Uint8Array(await readFile(input.filePath));
     const pdf = await readPdfParts(data, config.pdfMaxParts, (done, total) =>
-      update(job, "reading", `Đang đọc chữ trong file PDF (${done}/${total})...`, 2 + (18 * done) / total),
+      update(job, "reading", `Đang đọc chữ trong file PDF (trang ${done}/${total})...`, 2 + (18 * done) / total),
     );
     const textChars = pdf.parts.reduce((sum, part) => sum + part.text.length, 0);
     if (textChars < 50) {
@@ -167,34 +179,49 @@ async function runJob(job: ImportJob, input: ImportInput) {
 
     const { parts } = pdf;
     let result: { title: string; points: string[]; model: string };
-    const partPoints: string[][] = [];
+    let sections: Section[] = [];
     if (parts.length === 1) {
       update(job, "analyzing", "AI đang đọc tài liệu...", 25);
       result = await extractKeyPoints(parts[0].text);
     } else {
+      // Tổng số lần gọi AI, để tính phần trăm tiến độ.
+      const groupSize = parts.length > MAX_SECTIONS ? Math.ceil(parts.length / MAX_SECTIONS) : 1;
+      const partGroups = groupsOf(parts.map((_, i) => i), groupSize);
+      const totalCalls = parts.length + (groupSize > 1 ? partGroups.length : 0) + 1;
+      let calls = 0;
+      const step = (message: string) => update(job, "analyzing", message, 20 + (70 * calls++) / totalCalls);
+
+      const partPoints: string[][] = [];
       for (const [i, part] of parts.entries()) {
-        update(
-          job,
-          "analyzing",
-          `AI đang đọc phần ${i + 1}/${parts.length} (trang ${part.fromPage}–${part.toPage})...`,
-          20 + (70 * i) / (parts.length + 1),
-        );
+        step(`AI đang đọc phần ${i + 1}/${parts.length} (trang ${part.fromPage}–${part.toPage})...`);
         partPoints.push(await extractPartPoints(part.text, i + 1, parts.length));
       }
-      update(job, "analyzing", "AI đang tổng hợp ý chính của cả tài liệu...", 20 + (70 * parts.length) / (parts.length + 1));
-      result = await mergeKeyPoints(partPoints);
+      for (const [g, indexes] of partGroups.entries()) {
+        const fromPage = parts[indexes[0]].fromPage;
+        const toPage = parts[indexes.at(-1)!].toPage;
+        let points = partPoints[indexes[0]];
+        if (indexes.length > 1) {
+          step(`AI đang tổng hợp chương ${g + 1}/${partGroups.length} (trang ${fromPage}–${toPage})...`);
+          points = await mergeSectionPoints(indexes.map((i) => partPoints[i]));
+        }
+        sections.push({ fromPage, toPage, points });
+      }
+      step("AI đang tổng hợp ý chính của cả tài liệu...");
+      result = await mergeKeyPoints(sections.map((s) => s.points));
     }
 
     update(job, "analyzing", "Đang lưu ghi chú...", 95);
     const note = await Note.create({
+      owner: input.ownerId,
       title: (input.title || result.title).slice(0, 150),
-      content: buildNoteContent(input.fileName, pdf, result.points, partPoints),
+      content: buildNoteContent(input.fileName, pdf, result.points, sections),
       subject: input.subjectId,
+      fromPdf: true,
     });
     job.noteId = String(note._id);
     update(job, "done", "Hoàn tất!", 100);
     console.log(
-      `Imported PDF "${input.fileName}" (${pdf.totalPages} pages, ${parts.length} parts) ` +
+      `Imported PDF "${input.fileName}" (${pdf.totalPages} pages, ${parts.length} parts, ${sections.length} sections) ` +
         `with ${result.model} in ${Math.round((Date.now() - startedAt) / 1000)}s.`,
     );
   } catch (error) {
@@ -209,25 +236,27 @@ async function runJob(job: ImportJob, input: ImportInput) {
   } finally {
     jobsInQueue--;
     await rm(input.filePath, { force: true }).catch(() => undefined);
-    setTimeout(() => jobs.delete(job.id), JOB_TTL_MS).unref();
+    setTimeout(() => {
+      jobs.delete(job.id);
+      jobOwners.delete(job.id);
+    }, JOB_TTL_MS).unref();
   }
 }
 
-export function buildNoteContent(fileName: string, pdf: PdfText, points: string[], partPoints: string[][]) {
+export function buildNoteContent(fileName: string, pdf: PdfText, points: string[], sections: Section[]) {
   const lines = [
     `Ý chính rút ra từ file PDF "${fileName}" (${pdf.totalPages} trang):`,
     "",
     ...points.map((point) => `- ${point}`),
   ];
-  if (partPoints.length > 1) {
+  if (sections.length > 1) {
     lines.push("", "Chi tiết theo từng phần:");
-    partPoints.forEach((items, i) => {
-      const part = pdf.parts[i];
-      lines.push("", `Phần ${i + 1} (trang ${part.fromPage}–${part.toPage}):`, ...items.map((p) => `- ${p}`));
+    sections.forEach((section, i) => {
+      lines.push("", `Phần ${i + 1} (trang ${section.fromPage}–${section.toPage}):`, ...section.points.map((p) => `- ${p}`));
     });
   }
   const footer = pdf.sampled
-    ? `\n\n(Tài liệu dài: AI đọc ${pdf.parts.length} đoạn rải đều trong ${pdf.totalPages} trang, không đọc hết từng trang.)`
+    ? `\n\n(Tài liệu rất dài: AI đọc ${pdf.parts.length} đoạn rải đều trong ${pdf.totalPages} trang, không đọc hết từng trang.)`
     : "";
   return lines.join("\n").slice(0, NOTE_MAX_CHARS - footer.length) + footer;
 }

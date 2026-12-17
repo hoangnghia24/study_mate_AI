@@ -4,10 +4,15 @@ import mongoose from "mongoose";
 import multer from "multer";
 import { AiError } from "./ai/index.js";
 import { config } from "./config.js";
+import { adminRouter } from "./routes/admin.js";
+import { authRouter } from "./routes/auth.js";
 import { notesRouter } from "./routes/notes.js";
+import { noteToolsRouter } from "./routes/noteTools.js";
 import { quizzesRouter } from "./routes/quizzes.js";
+import { reviewRouter } from "./routes/review.js";
 import { statsRouter } from "./routes/stats.js";
 import { subjectsRouter } from "./routes/subjects.js";
+import { requireAuth, requireRole } from "./utils/auth.js";
 import { ApiError } from "./utils/http.js";
 
 export const app = express();
@@ -22,10 +27,16 @@ app.get("/api/v1/health", (_req, res) => {
   });
 });
 
-app.use("/api/v1/subjects", subjectsRouter);
-app.use("/api/v1/notes", notesRouter);
-app.use("/api/v1/quizzes", quizzesRouter);
-app.use("/api/v1/stats", statsRouter);
+app.use("/api/v1/auth", authRouter);
+// Ghi chú, môn học, quiz: mọi tài khoản đã đăng nhập (admin cũng dùng được), mỗi người thấy dữ liệu của mình.
+const learner = [requireAuth];
+app.use("/api/v1/subjects", learner, subjectsRouter);
+app.use("/api/v1/notes", learner, notesRouter, noteToolsRouter);
+app.use("/api/v1/review", learner, reviewRouter);
+app.use("/api/v1/quizzes", learner, quizzesRouter);
+app.use("/api/v1/stats", learner, statsRouter);
+// Admin: thêm trang thống kê toàn trang và quản lý tài khoản.
+app.use("/api/v1/admin", requireAuth, requireRole("admin"), adminRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: "NOT_FOUND", message: "Không tìm thấy đường dẫn.", details: null } });

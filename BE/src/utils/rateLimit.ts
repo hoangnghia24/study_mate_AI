@@ -5,9 +5,9 @@ const WINDOW_MS = 60_000;
 const MAX_CALLS = 10;
 const calls = new Map<string, number[]>();
 
-/** Giới hạn endpoint AI: 10 lần mỗi phút cho mỗi IP (BE-11). */
+/** Giới hạn endpoint AI: 10 lần mỗi phút cho mỗi tài khoản (hoặc IP) (BE-11). */
 export function aiRateLimit(req: Request, _res: Response, next: NextFunction) {
-  const key = req.ip ?? "unknown";
+  const key = req.user ? `user:${req.user._id}` : (req.ip ?? "unknown");
   const now = Date.now();
   const recent = (calls.get(key) ?? []).filter((time) => now - time < WINDOW_MS);
   if (recent.length >= MAX_CALLS) {

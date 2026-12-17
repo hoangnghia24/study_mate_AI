@@ -7,22 +7,36 @@ import type { AddressInfo } from "node:net";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 
-export type MockMode = "ok" | "invalid" | "down";
+/** "repeat": AI hỏi lặp lại cùng các câu (giống ghi chú ngắn đã hết ý để hỏi). */
+export type MockMode = "ok" | "invalid" | "down" | "repeat";
 export const ollama = { mode: "ok" as MockMode, calls: [] as { system: string; content: string; numCtx?: number }[] };
 
-function fakeAnswer(format: { properties: Record<string, unknown> }) {
+let questionCounter = 0;
+
+function fakeAnswer(format: { properties: Record<string, { minItems?: number }> }) {
   const props = format.properties;
   if (props.title) return { title: "Tài liệu thử", points: ["Ý một.", "Ý hai.", "Ý ba.", "Ý bốn.", "Ý năm."] };
   if (props.questions) {
+    // Trả đúng số câu backend yêu cầu, câu hỏi không trùng giữa các lượt.
     return {
-      questions: Array.from({ length: 5 }, (_, i) => ({
-        question: `Câu hỏi số ${i + 1}?`,
+      questions: Array.from({ length: props.questions.minItems ?? 5 }, (_, i) => ({
+        question: ollama.mode === "repeat" ? `Câu lặp ${i}?` : `Câu hỏi số ${++questionCounter}?`,
         // Lựa chọn đúng có chữ "Đúng" để test tìm được đáp án sau khi backend xáo thứ tự lựa chọn.
         options: ["A", "B", "C", "D"].map((key) => ({ key, text: key === "ABCD"[i % 4] ? `Đúng ${i}` : `Sai ${key}` })),
         correctKey: "ABCD"[i % 4],
         explanation: "Giải thích ngắn.",
       })),
     };
+  }
+  if (props.cards) {
+    return {
+      cards: Array.from({ length: props.cards.minItems ?? 10 }, (_, i) => ({ front: `Khái niệm ${i + 1}?`, back: `Định nghĩa ${i + 1}.` })),
+    };
+  }
+  // Hỏi đáp: câu hỏi có chữ "ngoài lề" thì giả lập ghi chú không có thông tin.
+  if (props.answer) {
+    const off = ollama.calls.at(-1)?.content.includes("ngoài lề");
+    return off ? { answer: "Ghi chú không đề cập nội dung này.", found: false } : { answer: "TCP/IP có bốn tầng.", found: true };
   }
   return { points: ["Ý chính thứ nhất.", "Ý chính thứ hai.", "Ý chính thứ ba."] };
 }

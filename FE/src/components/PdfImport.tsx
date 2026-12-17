@@ -89,7 +89,7 @@ export function PdfImport() {
     <form onSubmit={submit} className="card mb-6 space-y-4 p-6">
       <div>
         <h2 className="text-lg font-semibold">📄 Tạo ghi chú từ file PDF</h2>
-        <p className="text-sm text-muted">AI sẽ đọc tài liệu (tối đa {MAX_MB} MB, kể cả sách hàng trăm trang) và ghi lại các ý chính thành một ghi chú mới.</p>
+        <p className="text-sm text-muted">AI đọc toàn bộ tài liệu (tối đa {MAX_MB} MB; đọc hết PDF ~100–200 trang, giáo trình dài hơn thì đọc các đoạn rải đều), rồi ghi ý chính của cả tài liệu và từng chương thành một ghi chú mới.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -128,7 +128,7 @@ export function PdfImport() {
       )}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="flex items-center justify-end gap-3">
-        {loading && <span className="text-sm text-muted">File lớn có thể mất vài phút, bạn cứ để trang mở.</span>}
+        {loading && <span className="text-sm text-muted">PDF ~100 trang có thể mất 5–15 phút, bạn cứ để trang mở.</span>}
         <button className="btn-primary" disabled={loading}>{loading ? "Đang phân tích..." : "✨ Phân tích PDF"}</button>
       </div>
     </form>
