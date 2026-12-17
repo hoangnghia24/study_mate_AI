@@ -14,9 +14,11 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Tải PDF lên, AI đọc và ghi các ý chính thành một ghi chú mới.
+ * Khi sửa ghi chú (có `onExtracted`): không tạo ghi chú mới mà trả nội dung để chèn thêm vào ghi chú đang sửa.
  * File nặng được backend xử lý nền; ở đây hỏi tiến độ mỗi 2 giây cho tới khi xong.
  */
-export function PdfImport() {
+export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => void } = {}) {
+  const appendMode = Boolean(onExtracted);
   const router = useRouter();
   const { subjects } = useSubjects();
   const toast = useToast();
@@ -55,13 +57,17 @@ export function PdfImport() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!file) return setError("Hãy chọn một file PDF.");
-    if (!subjectId) return setError("Hãy chọn môn học.");
+    if (!appendMode && !subjectId) return setError("Hãy chọn môn học.");
     if (file.size > MAX_MB * 1024 * 1024) return setError(`File PDF tối đa ${MAX_MB} MB.`);
 
     const form = new FormData();
     form.append("file", file);
-    form.append("subjectId", subjectId);
-    if (title.trim()) form.append("title", title.trim());
+    if (appendMode) {
+      form.append("mode", "extract");
+    } else {
+      form.append("subjectId", subjectId);
+      if (title.trim()) form.append("title", title.trim());
+    }
 
     setError("");
     setLoading(true);
@@ -71,6 +77,14 @@ export function PdfImport() {
       setJob(started);
       const finished = await waitForJob(started.id);
       if (!finished) return;
+      if (finished.status === "done" && onExtracted && finished.content) {
+        onExtracted(finished.content);
+        toast("Đã thêm ý chính từ PDF vào nội dung. Bấm “Lưu ghi chú” để lưu.");
+        setFile(null);
+        setJob(null);
+        setLoading(false);
+        return;
+      }
       if (finished.status === "done" && finished.noteId) {
         toast("AI đã đọc xong file PDF và tạo ghi chú.");
         return router.push(`/notes/${finished.noteId}`);
@@ -88,31 +102,33 @@ export function PdfImport() {
   return (
     <form onSubmit={submit} className="card mb-6 space-y-4 p-6">
       <div>
-        <h2 className="text-lg font-semibold">📄 Tạo ghi chú từ file PDF</h2>
-        <p className="text-sm text-muted">AI đọc toàn bộ tài liệu (tối đa {MAX_MB} MB; đọc hết PDF ~100–200 trang, giáo trình dài hơn thì đọc các đoạn rải đều), rồi ghi ý chính của cả tài liệu và từng chương thành một ghi chú mới.</p>
+        <h2 className="text-lg font-semibold">📄 {appendMode ? "Thêm nội dung từ file PDF" : "Tạo ghi chú từ file PDF"}</h2>
+        {appendMode && <p className="text-sm text-muted">Ý chính của file PDF sẽ được chèn vào cuối nội dung bên dưới, bạn xem lại rồi bấm “Lưu ghi chú”.</p>}
+        <p className="text-sm text-muted">AI đọc toàn bộ tài liệu (tối đa {MAX_MB} MB; đọc hết PDF ~100–200 trang, giáo trình dài hơn thì đọc các đoạn rải đều), rồi ghi ý chính của cả tài liệu và từng chương{appendMode ? "." : " thành một ghi chú mới."}</p>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className={appendMode ? "" : "grid gap-4 sm:grid-cols-2"}>
         <div>
           <label className="mb-1 block text-sm font-semibold">File PDF *</label>
           <input
+            key={file ? "chosen" : "empty"}
             type="file"
             accept="application/pdf,.pdf"
             className="input"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
         </div>
-        <div>
+        {!appendMode && <div>
           <label className="mb-1 block text-sm font-semibold">Môn học *</label>
           <select className="input" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
             <option value="">Chọn môn học</option>
             {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-        </div>
+        </div>}
       </div>
-      <div>
+      {!appendMode && <div>
         <label className="mb-1 block text-sm font-semibold">Tiêu đề (để trống thì AI tự đặt)</label>
         <input className="input" value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} placeholder="Ví dụ: Chương 3 - Mạng máy tính" />
-      </div>
+      </div>}
       {loading && (
         <div className="space-y-1">
           <div className="h-2 overflow-hidden rounded-full bg-primary-soft">
@@ -129,7 +145,7 @@ export function PdfImport() {
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="flex items-center justify-end gap-3">
         {loading && <span className="text-sm text-muted">PDF ~100 trang có thể mất 5–15 phút, bạn cứ để trang mở.</span>}
-        <button className="btn-primary" disabled={loading}>{loading ? "Đang phân tích..." : "✨ Phân tích PDF"}</button>
+        <button className="btn-primary" disabled={loading}>{loading ? "Đang phân tích..." : appendMode ? "✨ Phân tích và thêm vào ghi chú" : "✨ Phân tích PDF"}</button>
       </div>
     </form>
   );

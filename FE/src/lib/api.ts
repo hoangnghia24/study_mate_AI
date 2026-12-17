@@ -67,6 +67,8 @@ export type PdfImportJob = {
   message: string;
   progress: number;
   noteId: string | null;
+  /** Chỉ có khi tải PDF lúc sửa ghi chú (mode=extract): nội dung để chèn vào ghi chú. */
+  content: string | null;
   error: { code: string; message: string } | null;
 };
 

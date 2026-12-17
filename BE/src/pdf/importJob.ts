@@ -114,11 +114,14 @@ export type ImportJob = {
   /** 0–100. */
   progress: number;
   noteId: string | null;
+  /** Chế độ "extract": nội dung ý chính để frontend chèn thêm vào ghi chú đang sửa (không tạo ghi chú mới). */
+  content: string | null;
   error: { code: string; message: string } | null;
   createdAt: string;
 };
 
-type ImportInput = { ownerId: string; filePath: string; fileName: string; subjectId: string; title?: string };
+/** Không có subjectId = chế độ "extract": chỉ trả nội dung, không tạo ghi chú. */
+type ImportInput = { ownerId: string; filePath: string; fileName: string; subjectId?: string; title?: string };
 
 const jobs = new Map<string, ImportJob>();
 /** jobId → id người tải file (người khác không xem được tiến độ). */
@@ -142,6 +145,7 @@ export function startImportJob(input: ImportInput): ImportJob {
     message: jobsInQueue ? "Đang chờ file PDF trước xử lý xong..." : "Chuẩn bị đọc file...",
     progress: 0,
     noteId: null,
+    content: null,
     error: null,
     createdAt: new Date().toISOString(),
   };
@@ -210,15 +214,20 @@ async function runJob(job: ImportJob, input: ImportInput) {
       result = await mergeKeyPoints(sections.map((s) => s.points));
     }
 
-    update(job, "analyzing", "Đang lưu ghi chú...", 95);
-    const note = await Note.create({
-      owner: input.ownerId,
-      title: (input.title || result.title).slice(0, 150),
-      content: buildNoteContent(input.fileName, pdf, result.points, sections),
-      subject: input.subjectId,
-      fromPdf: true,
-    });
-    job.noteId = String(note._id);
+    const content = buildNoteContent(input.fileName, pdf, result.points, sections);
+    if (input.subjectId) {
+      update(job, "analyzing", "Đang lưu ghi chú...", 95);
+      const note = await Note.create({
+        owner: input.ownerId,
+        title: (input.title || result.title).slice(0, 150),
+        content,
+        subject: input.subjectId,
+        fromPdf: true,
+      });
+      job.noteId = String(note._id);
+    } else {
+      job.content = content;
+    }
     update(job, "done", "Hoàn tất!", 100);
     console.log(
       `Imported PDF "${input.fileName}" (${pdf.totalPages} pages, ${parts.length} parts, ${sections.length} sections) ` +
