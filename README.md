@@ -46,6 +46,16 @@ Yêu cầu Node.js 20.19+, npm và Docker Compose.
 
 Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4000/api/v1.
 
+## Công cụ học tập (v1.2)
+
+- **🃏 Thẻ ghi nhớ AI**: ở trang ghi chú, AI tạo 5–20 thẻ hai mặt (khái niệm ↔ định nghĩa). Trang ôn thẻ cho lật thẻ
+  (bấm hoặc phím Space), đánh dấu "Đã nhớ"/"Chưa nhớ", trộn thẻ, chỉ ôn thẻ chưa nhớ. Tiến độ lưu theo từng người.
+- **💬 Hỏi AI về ghi chú**: đặt câu hỏi, AI chỉ trả lời dựa trên nội dung ghi chú; nếu ghi chú không có thông tin thì
+  báo rõ thay vì bịa. Lịch sử hỏi đáp lưu riêng từng người, xóa được.
+- **🎯 Ôn câu sai**: gom các câu trả lời sai ở lần làm gần nhất của mọi quiz. Trả lời lại đúng thì câu được đánh dấu
+  đã thuộc; làm lại quiz mà sai lại thì câu hiện lại. Trang Tổng quan nhắc số câu cần ôn.
+- Người được chia sẻ ghi chú cũng dùng được cả ba công cụ, dữ liệu riêng của họ. Xóa ghi chú thì xóa luôn thẻ và lịch sử hỏi đáp.
+
 ## Tài khoản và phân quyền
 
 - `npm run seed` tạo sẵn 3 tài khoản:
@@ -85,7 +95,13 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET | `/quizzes?noteId=` | Lịch sử quiz của ghi chú |
 | GET | `/quizzes/:id` | Chi tiết quiz (không có đáp án) |
 | POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |
-| GET | `/stats` | Thống kê cá nhân trang Tổng quan: số ghi chú, quiz, điểm trung bình theo môn |
+| GET, POST | `/notes/:id/flashcards` | Bộ thẻ ghi nhớ của tôi (null nếu chưa có) / AI tạo bộ thẻ mới `{count}` 5–20 (mặc định 10), thay bộ cũ |
+| PATCH | `/notes/:id/flashcards/cards/:cardId` | Đánh dấu thẻ `{known: true/false}` |
+| POST | `/notes/:id/flashcards/reset` | Đặt lại mọi thẻ về "chưa nhớ" |
+| GET, POST, DELETE | `/notes/:id/questions` | Lịch sử hỏi đáp (20 câu gần nhất) / hỏi AI `{question}` 3–500 ký tự, trả `{answer, found}` / xóa lịch sử |
+| GET | `/review/mistakes?noteId=` | Câu đang sai ở lần làm quiz gần nhất (không kèm đáp án), `meta.notes` đếm theo ghi chú |
+| POST | `/review/mistakes/:questionId` | Trả lời lại `{selectedKey}`, trả đáp án đúng và giải thích; đúng thì câu rời khỏi danh sách |
+| GET | `/stats` | Thống kê cá nhân trang Tổng quan: số ghi chú, quiz, điểm trung bình theo môn, số câu sai cần ôn |
 | GET | `/admin/stats` | (admin) Số tài khoản, ghi chú, quiz, lượt làm, biểu đồ 14 ngày, người học tích cực |
 | GET | `/admin/users?q=` | (admin) Danh sách / tìm tài khoản |
 | PATCH, DELETE | `/admin/users/:id` | (admin) Khóa/mở (`{locked}`), đổi quyền (`{role}`) / xóa tài khoản kèm dữ liệu |

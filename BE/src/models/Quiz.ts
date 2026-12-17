@@ -5,6 +5,8 @@ const questionSchema = new Schema({
   options: [{ _id: false, key: String, text: String }],
   correctKey: { type: String, enum: ["A", "B", "C", "D"], required: true },
   explanation: { type: String, default: "" },
+  // Lần cuối người học trả lời đúng câu này ở trang "Ôn câu sai" (câu sai sau thời điểm này lại hiện ra).
+  masteredAt: { type: Date, default: null },
 });
 
 const attemptSchema = new Schema(

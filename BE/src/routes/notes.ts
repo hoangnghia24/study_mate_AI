@@ -7,6 +7,8 @@ import { generateQuiz, QUIZ_BATCH, QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS, summa
 import { getQuizJob, startQuizJob } from "../quiz/quizJob.js";
 import { config } from "../config.js";
 import { Note } from "../models/Note.js";
+import { FlashcardDeck } from "../models/FlashcardDeck.js";
+import { NoteQuestion } from "../models/NoteQuestion.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
@@ -73,7 +75,7 @@ const subjectExists = (id: string, owner: Id) =>
   Subject.exists({ _id: id, owner }).catch(() => null);
 
 /** Ghi chú mà người dùng được xem: của mình hoặc được chia sẻ. */
-async function findReadableNote(id: string, userId: Id) {
+export async function findReadableNote(id: string, userId: Id) {
   assertObjectId(id, "note");
   const note = await Note.findOne({ _id: id, $or: [{ owner: userId }, { sharedWith: userId }] });
   if (!note) throw notFound("note");
@@ -90,7 +92,7 @@ async function findOwnNote(id: string, userId: Id) {
   return note;
 }
 
-function assertLongEnough(note: NoteDoc) {
+export function assertLongEnough(note: NoteDoc) {
   if (note.content.trim().length < 50) {
     throw new ApiError(422, "NOTE_CONTENT_TOO_SHORT", "Nội dung ghi chú cần ít nhất 50 ký tự để dùng AI.");
   }
@@ -194,7 +196,11 @@ notesRouter.put("/:id", async (req, res) => {
 
 notesRouter.delete("/:id", async (req, res) => {
   const note = await findOwnNote(String(req.params.id), req.user!._id);
-  await Quiz.deleteMany({ note: note._id });
+  await Promise.all([
+    Quiz.deleteMany({ note: note._id }),
+    FlashcardDeck.deleteMany({ note: note._id }),
+    NoteQuestion.deleteMany({ note: note._id }),
+  ]);
   await note.deleteOne();
   res.status(204).end();
 });
