@@ -335,6 +335,21 @@ describe("Nhập PDF nặng", () => {
     assert.equal(job.error.code, "PDF_NO_TEXT");
   });
 
+  test("mode=extract (khi sửa ghi chú): trả nội dung, không tạo ghi chú mới, không cần môn học", async () => {
+    const total = async () => (await user.get(`${V}/notes`)).body.meta.total;
+    const before = await total();
+    const res = await user
+      .post(`${V}/notes/import-pdf`)
+      .field("mode", "extract")
+      .attach("file", makePdf(2), { filename: "them.pdf", contentType: "application/pdf" });
+    assert.equal(res.status, 202);
+    const job = await waitForJob(res.body.data.id);
+    assert.equal(job.status, "done", JSON.stringify(job.error));
+    assert.equal(job.noteId, null);
+    assert.match(job.content, /Ý chính rút ra từ file PDF "them.pdf" \(2 trang\)/);
+    assert.equal(await total(), before);
+  });
+
   test("job không tồn tại trả 404", async () => {
     const res = await user.get(`${V}/notes/import-pdf/khong-co`);
     assert.equal(res.status, 404);

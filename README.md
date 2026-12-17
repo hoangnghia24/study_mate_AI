@@ -84,8 +84,8 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET, POST | `/subjects` | Danh sách / tạo môn học (của riêng mình) |
 | PUT, DELETE | `/subjects/:id` | Sửa / xóa môn học (409 `SUBJECT_IN_USE` nếu còn ghi chú) |
 | GET, POST | `/notes` | Danh sách (`scope=mine|shared`, `subjectId`, `q`, `page`, `limit`) / tạo ghi chú |
-| POST | `/notes/import-pdf` | Tải PDF (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền |
-| GET | `/notes/import-pdf/:jobId` | Tiến độ job (`status`, `progress`, `message`, `noteId` khi xong) |
+| POST | `/notes/import-pdf` | Tải PDF (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền. `mode=extract` (dùng khi sửa ghi chú): không cần `subjectId`, job trả `content` để chèn vào ghi chú thay vì tạo ghi chú mới |
+| GET | `/notes/import-pdf/:jobId` | Tiến độ job (`status`, `progress`, `message`, `noteId` hoặc `content` khi xong) |
 | GET, PUT, DELETE | `/notes/:id` | Chi tiết / sửa / xóa ghi chú (xóa kèm quiz) |
 | POST | `/notes/:id/summary` | Tạo lại tóm tắt AI |
 | POST | `/notes/:id/share` | Chia sẻ cho tài khoản khác (`{email}`), chỉ chủ ghi chú |

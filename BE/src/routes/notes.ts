@@ -145,17 +145,20 @@ async function isPdfFile(path: string) {
 
 /**
  * Tạo ghi chú từ PDF (kể cả file rất nặng): nhận file rồi xử lý nền.
- * multipart/form-data: file (PDF), subjectId, title (tùy chọn).
- * Trả 202 kèm job; frontend hỏi GET /notes/import-pdf/:jobId để biết tiến độ và noteId.
+ * multipart/form-data: file (PDF), subjectId, title (tùy chọn), mode (tùy chọn).
+ * mode=extract (khi sửa ghi chú): không cần subjectId, job trả `content` thay vì tạo ghi chú mới.
+ * Trả 202 kèm job; frontend hỏi GET /notes/import-pdf/:jobId để biết tiến độ và noteId/content.
  */
 notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (req, res) => {
-  const { subjectId, title } = (req.body ?? {}) as Record<string, unknown>;
+  const { subjectId, title, mode } = (req.body ?? {}) as Record<string, unknown>;
+  // mode=extract: dùng khi sửa ghi chú, chỉ trả nội dung ý chính để chèn thêm, không tạo ghi chú mới.
+  const extractOnly = mode === "extract";
   const file = req.file;
   try {
     const errors: Record<string, string> = {};
     if (!file) errors.file = "Hãy chọn một file PDF.";
     else if (!(await isPdfFile(file.path))) errors.file = "Chỉ hỗ trợ file PDF.";
-    if (typeof subjectId !== "string" || !(await subjectExists(subjectId, req.user!._id))) {
+    if (!extractOnly && (typeof subjectId !== "string" || !(await subjectExists(subjectId, req.user!._id)))) {
       errors.subjectId = "Môn học không tồn tại.";
     }
     if (Object.keys(errors).length) throw validationError(errors);
@@ -164,7 +167,7 @@ notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (re
       ownerId: String(req.user!._id),
       filePath: file!.path,
       fileName: Buffer.from(file!.originalname, "latin1").toString("utf8"),
-      subjectId: subjectId as string,
+      subjectId: extractOnly ? undefined : (subjectId as string),
       title: typeof title === "string" ? title.trim() : undefined,
     });
     res.status(202).json({ data: job });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { api, ApiError, errorText, Note } from "@/lib/api";
+import { PdfImport } from "./PdfImport";
 import { useSubjects } from "./SubjectsProvider";
 import { useToast } from "./ToastProvider";
 
@@ -49,7 +50,20 @@ export function NoteForm({ note }: { note?: Note }) {
     }
   }
 
+  /** Chèn ý chính từ PDF vào cuối nội dung (cắt bớt nếu vượt 20.000 ký tự). */
+  function appendFromPdf(extra: string) {
+    setContent((current) => {
+      const joined = current.trim() ? `${current.trimEnd()}\n\n${extra}` : extra;
+      if (joined.length > 20000) {
+        setErrors((e) => ({ ...e, content: "Nội dung vượt 20.000 ký tự nên phần cuối từ PDF đã bị cắt bớt." }));
+      }
+      return joined.slice(0, 20000);
+    });
+  }
+
   return (
+    <>
+    {note && <PdfImport onExtracted={appendFromPdf} />}
     <form onSubmit={submit} className="card space-y-4 p-6">
       <div>
         <label className="mb-1 block text-sm font-semibold">Tiêu đề *</label>
@@ -79,5 +93,6 @@ export function NoteForm({ note }: { note?: Note }) {
         <button className="btn-primary" disabled={saving}>{saving ? "Đang lưu..." : "✓ Lưu ghi chú"}</button>
       </div>
     </form>
+    </>
   );
 }
