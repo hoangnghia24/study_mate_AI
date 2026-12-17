@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { FlashcardPanel } from "@/components/FlashcardPanel";
+import { NoteAsk } from "@/components/NoteAsk";
 import { ShareModal } from "@/components/ShareModal";
 import { SubjectBadge } from "@/components/SubjectBadge";
 import { useAuth } from "@/components/AuthProvider";
@@ -159,7 +161,10 @@ export default function NoteDetailPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        <article className="card whitespace-pre-wrap p-6 text-sm leading-7">{note.content}</article>
+        <div className="min-w-0 space-y-6">
+          <article className="card whitespace-pre-wrap p-6 text-sm leading-7">{note.content}</article>
+          <NoteAsk noteId={id} />
+        </div>
 
         <div className="space-y-4">
           <section className="card p-5">
@@ -233,6 +238,8 @@ export default function NoteDetailPage() {
             )}
             {creatingQuiz && <button onClick={cancelWaiting} className="mt-2 w-full text-xs text-muted underline">Hủy chờ</button>}
           </section>
+
+          <FlashcardPanel noteId={id} />
 
           <section className="card p-5">
             <div className="mb-3 flex items-center justify-between">

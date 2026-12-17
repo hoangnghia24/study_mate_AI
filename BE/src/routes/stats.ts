@@ -2,6 +2,7 @@ import { Router } from "express";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
+import { findMistakes } from "./review.js";
 
 /** Thống kê cá nhân cho trang Tổng quan: số ghi chú, quiz, lần làm và điểm trung bình theo môn. */
 export const statsRouter = Router();
@@ -69,6 +70,8 @@ statsRouter.get("/", async (req, res) => {
         quizzes: quizzes.length,
         attempts: attempts.length,
         averageScore: percent(score, total),
+        // Số câu đang sai cần ôn lại (trang "Ôn câu sai").
+        mistakes: (await findMistakes(me)).length,
       },
       bySubject: [...bySubject.values()].map(({ score, total, ...row }) => ({ ...row, averageScore: percent(score, total) })),
       recentAttempts: attempts.slice(0, 5),

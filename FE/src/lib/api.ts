@@ -91,6 +91,8 @@ export type Stats = {
     quizzes: number;
     attempts: number;
     averageScore: number | null;
+    /** Số câu đang sai cần ôn lại. */
+    mistakes: number;
   };
   bySubject: {
     subjectId: string;
@@ -102,6 +104,46 @@ export type Stats = {
     averageScore: number | null;
   }[];
   recentAttempts: { quizId: string; noteId: string; noteTitle: string; score: number; total: number; submittedAt: string }[];
+};
+
+/** Bộ thẻ ghi nhớ AI của một ghi chú (riêng từng người). */
+export type FlashcardDeck = {
+  id: string;
+  noteId: string;
+  model: string;
+  createdAt: string;
+  updatedAt: string;
+  cards: { id: string; front: string; back: string; known: boolean }[];
+};
+
+/** Một câu hỏi người học hỏi AI về ghi chú. */
+export type NoteQuestion = {
+  id: string;
+  question: string;
+  answer: string;
+  /** false nếu ghi chú không có thông tin để trả lời. */
+  found: boolean;
+  createdAt: string;
+};
+
+/** Câu đang sai cần ôn lại (không kèm đáp án đúng). */
+export type Mistake = {
+  questionId: string;
+  quizId: string;
+  noteId: string;
+  noteTitle: string;
+  question: string;
+  options: QuizOption[];
+  lastSelectedKey: string;
+  lastWrongAt: string;
+};
+
+export type MistakeResult = {
+  questionId: string;
+  selectedKey: string;
+  correctKey: string;
+  isCorrect: boolean;
+  explanation: string;
 };
 
 export type AdminStats = {
@@ -174,10 +216,10 @@ export const LOGGED_OUT_EVENT = "studymate:logged-out";
 /** Phát ra khi backend trả 403 FORBIDDEN (ví dụ admin vừa đổi quyền tài khoản), để tải lại quyền. */
 export const ROLE_CHECK_EVENT = "studymate:role-check";
 
-export async function api<T>(
+export async function api<T, M = ListMeta>(
   path: string,
   options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
-): Promise<{ data: T; meta?: ListMeta }> {
+): Promise<{ data: T; meta?: M }> {
   // FormData (tải file) gửi nguyên, trình duyệt tự đặt Content-Type multipart.
   const isForm = options.body instanceof FormData;
   const headers: Record<string, string> = {};

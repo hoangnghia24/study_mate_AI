@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "./AuthProvider";
 import { SubjectModal } from "./SubjectModal";
 import { SubjectsProvider, useSubjects } from "./SubjectsProvider";
@@ -29,6 +29,20 @@ function Logo({ href }: { href: string }) {
 const asideClass =
   "flex w-full shrink-0 flex-col border-b border-line bg-white p-4 md:min-h-screen md:w-60 md:border-b-0 md:border-r";
 
+/** Menu chính. "Ghi chú" và "Được chia sẻ" cùng đường dẫn /notes, phân biệt bằng ?scope=shared. */
+function MainNav({ pathname }: { pathname: string }) {
+  const shared = useSearchParams().get("scope") === "shared";
+  const inNotes = pathname.startsWith("/notes") || pathname.startsWith("/quizzes");
+  return (
+    <nav className="mb-6 flex flex-wrap gap-1 md:flex-col">
+      <Link href="/" className={navClass(pathname === "/")}>📊 Tổng quan</Link>
+      <Link href="/notes" className={navClass(inNotes && !shared)}>📝 Ghi chú</Link>
+      <Link href="/notes?scope=shared" className={navClass(pathname === "/notes" && shared)}>🤝 Được chia sẻ</Link>
+      <Link href="/review" className={navClass(pathname === "/review")}>🎯 Ôn câu sai</Link>
+    </nav>
+  );
+}
+
 /** Thanh bên chung; tài khoản quản trị có thêm mục Quản trị. */
 function Sidebar() {
   const { subjects } = useSubjects();
@@ -41,13 +55,9 @@ function Sidebar() {
       <Logo href="/notes" />
 
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Không gian học tập</p>
-      <nav className="mb-6 flex flex-wrap gap-1 md:flex-col">
-        <Link href="/" className={navClass(pathname === "/")}>📊 Tổng quan</Link>
-        <Link href="/notes" className={navClass(pathname.startsWith("/notes") || pathname.startsWith("/quizzes"))}>
-          📝 Ghi chú
-        </Link>
-        <Link href="/notes?scope=shared" className={navClass(false)}>🤝 Được chia sẻ</Link>
-      </nav>
+      <Suspense fallback={<nav className="mb-6" />}>
+        <MainNav pathname={pathname} />
+      </Suspense>
 
       {user?.role === "admin" && (
         <>
@@ -79,7 +89,7 @@ function Sidebar() {
         <p className="mb-1 font-semibold text-violet">✨ AI hỗ trợ học tập</p>
         <p className="text-muted">Kiểm tra lại nội dung AI trước khi sử dụng.</p>
       </div>
-      <p className="mt-3 hidden text-[10px] text-muted md:block">StudyMate AI · v1.1</p>
+      <p className="mt-3 hidden text-[10px] text-muted md:block">StudyMate AI · v1.2</p>
 
       {open && <SubjectModal onClose={() => setOpen(false)} />}
     </aside>

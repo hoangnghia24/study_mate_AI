@@ -28,6 +28,16 @@ function fakeAnswer(format: { properties: Record<string, { minItems?: number }> 
       })),
     };
   }
+  if (props.cards) {
+    return {
+      cards: Array.from({ length: props.cards.minItems ?? 10 }, (_, i) => ({ front: `Khái niệm ${i + 1}?`, back: `Định nghĩa ${i + 1}.` })),
+    };
+  }
+  // Hỏi đáp: câu hỏi có chữ "ngoài lề" thì giả lập ghi chú không có thông tin.
+  if (props.answer) {
+    const off = ollama.calls.at(-1)?.content.includes("ngoài lề");
+    return off ? { answer: "Ghi chú không đề cập nội dung này.", found: false } : { answer: "TCP/IP có bốn tầng.", found: true };
+  }
   return { points: ["Ý chính thứ nhất.", "Ý chính thứ hai.", "Ý chính thứ ba."] };
 }
 

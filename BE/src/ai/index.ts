@@ -382,3 +382,94 @@ export async function mergeKeyPoints(parts: string[][]) {
   );
   return { ...result, model: config.ollamaModel };
 }
+
+/* ---------- Thẻ ghi nhớ (flashcard) ---------- */
+
+export type Flashcard = { front: string; back: string };
+export const FLASHCARD_COUNT = 10;
+
+const flashcardSchema = (count: number) => ({
+  type: "object",
+  properties: {
+    cards: {
+      type: "array",
+      minItems: count,
+      maxItems: count,
+      items: {
+        type: "object",
+        properties: { front: { type: "string" }, back: { type: "string" } },
+        required: ["front", "back"],
+      },
+    },
+  },
+  required: ["cards"],
+});
+
+/** Cần ít nhất `count` thẻ, mặt trước/mặt sau không rỗng, mặt trước không trùng nhau. */
+export function validateFlashcards(raw: unknown, count = FLASHCARD_COUNT): Flashcard[] | null {
+  const cards = (raw as { cards?: unknown })?.cards;
+  if (!Array.isArray(cards) || cards.length < count) return null;
+  const picked = (cards as Flashcard[]).slice(0, count);
+  const seen = new Set<string>();
+  for (const c of picked) {
+    if (!isText(c?.front) || !isText(c?.back)) return null;
+    const key = c.front.trim().toLowerCase();
+    if (seen.has(key)) return null;
+    seen.add(key);
+  }
+  return picked.map((c) => ({ front: c.front.trim().slice(0, 300), back: c.back.trim().slice(0, 600) }));
+}
+
+/** Tạo bộ thẻ ghi nhớ: mặt trước là khái niệm/câu hỏi ngắn, mặt sau là định nghĩa/câu trả lời. */
+export async function generateFlashcards(content: string, count = FLASHCARD_COUNT) {
+  const cards = await withRetry(
+    () =>
+      callOllama(
+        `Bạn tạo đúng ${count} thẻ ghi nhớ (flashcard) từ ghi chú học tập. Chỉ dùng nội dung ghi chú. ` +
+          "Mỗi thẻ có front là một khái niệm, thuật ngữ hoặc câu hỏi ngắn (dưới 15 từ) và back là định nghĩa " +
+          "hoặc câu trả lời ngắn gọn 1-2 câu. Các thẻ bao quát nhiều phần khác nhau của ghi chú, không trùng nhau. " +
+          languageRule(content),
+        content,
+        flashcardSchema(count),
+        NOTE_CTX,
+        QUIZ_TIMEOUT_MS,
+      ),
+    (raw) => validateFlashcards(raw, count),
+  );
+  return { cards, model: config.ollamaModel };
+}
+
+/* ---------- Hỏi đáp về ghi chú ---------- */
+
+const answerSchema = {
+  type: "object",
+  properties: { answer: { type: "string" }, found: { type: "boolean" } },
+  required: ["answer", "found"],
+};
+
+export function validateAnswer(raw: unknown): { answer: string; found: boolean } | null {
+  const { answer, found } = (raw ?? {}) as { answer?: unknown; found?: unknown };
+  if (!isText(answer) || typeof found !== "boolean") return null;
+  return { answer: answer.trim().slice(0, 2000), found };
+}
+
+/**
+ * Trả lời câu hỏi của người học CHỈ dựa trên ghi chú. Nếu ghi chú không có thông tin thì found = false
+ * và nói rõ là ghi chú không đề cập, thay vì bịa câu trả lời.
+ */
+export async function answerQuestion(content: string, question: string) {
+  const result = await withRetry(
+    () =>
+      callOllama(
+        "Bạn là trợ lý học tập. Trả lời câu hỏi của người học CHỈ dựa vào ghi chú được cung cấp, không dùng kiến thức ngoài. " +
+          "Trả về JSON {\"answer\": \"...\", \"found\": true/false}. answer ngắn gọn, rõ ràng, tối đa 5 câu. " +
+          "Nếu ghi chú không có thông tin để trả lời thì found = false và answer nói rằng ghi chú không đề cập nội dung này. " +
+          languageRule(question + "\n" + content),
+        `GHI CHÚ:\n${content}\n\nCÂU HỎI: ${question}`,
+        answerSchema,
+        NOTE_CTX,
+      ),
+    validateAnswer,
+  );
+  return { ...result, model: config.ollamaModel };
+}

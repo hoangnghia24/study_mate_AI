@@ -1,6 +1,8 @@
 import { Router } from "express";
 import type { Types } from "mongoose";
 import { Note } from "../models/Note.js";
+import { FlashcardDeck } from "../models/FlashcardDeck.js";
+import { NoteQuestion } from "../models/NoteQuestion.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
@@ -119,6 +121,9 @@ adminRouter.delete("/users/:id", async (req, res) => {
   const noteIds = (await Note.find({ owner: user._id }, { _id: 1 })).map((n) => n._id as Types.ObjectId);
   await Quiz.deleteMany({ owner: user._id });
   await Quiz.deleteMany({ note: { $in: noteIds } });
+  const mineOrOnMyNotes = { $or: [{ owner: user._id }, { note: { $in: noteIds } }] };
+  await FlashcardDeck.deleteMany(mineOrOnMyNotes);
+  await NoteQuestion.deleteMany(mineOrOnMyNotes);
   await Note.deleteMany({ owner: user._id });
   await Note.updateMany({ sharedWith: user._id }, { $pull: { sharedWith: user._id } });
   await Subject.deleteMany({ owner: user._id });
