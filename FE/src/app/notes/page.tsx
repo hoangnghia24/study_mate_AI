@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { SubjectBadge } from "@/components/SubjectBadge";
 import { useSubjects } from "@/components/SubjectsProvider";
 import { api, errorText, formatDate, ListMeta, Note } from "@/lib/api";
+import { htmlText } from "@/lib/noteHtml";
 
 const LIMIT = 6;
 
@@ -149,7 +150,7 @@ function NotesList() {
               {note.sharedWith.length > 0 && <span className="badge bg-canvas text-muted">🤝 {note.sharedWith.length}</span>}
             </div>
             <h3 className="mb-2 font-semibold">{note.title}</h3>
-            <p className="mb-4 line-clamp-2 flex-1 text-sm text-muted">{note.content}</p>
+            <p className="mb-4 line-clamp-2 flex-1 text-sm text-muted">{htmlText(note.content)}</p>
             <div className="flex items-center justify-between text-xs text-muted">
               <span>🕒 {formatDate(note.updatedAt)}{!note.isOwner && ` · của ${note.owner.name}`}</span>
               {note.aiSummary && <span className="text-violet" title="Đã có tóm tắt AI">✨</span>}

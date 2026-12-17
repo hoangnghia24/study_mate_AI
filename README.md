@@ -56,6 +56,17 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
   đã thuộc; làm lại quiz mà sai lại thì câu hiện lại. Trang Tổng quan nhắc số câu cần ôn.
 - Người được chia sẻ ghi chú cũng dùng được cả ba công cụ, dữ liệu riêng của họ. Xóa ghi chú thì xóa luôn thẻ và lịch sử hỏi đáp.
 
+## Trình soạn thảo ghi chú (v1.3)
+
+- Thanh công cụ: kiểu đoạn (đoạn văn, tiêu đề 1–4), phông chữ, cỡ chữ, màu chữ, tô nền, in đậm/nghiêng/gạch chân/gạch ngang,
+  căn lề, danh sách chấm/số, trích dẫn, đường kẻ, **bảng** (thêm/xóa hàng, cột, gộp/tách ô, hàng tiêu đề) và **chèn hình ảnh**
+  (PNG/JPG/GIF/WEBP tối đa 5 MB, kéo góc ảnh để đổi kích thước).
+- Nội dung lưu dạng HTML (backend lọc bỏ script, thuộc tính lạ). Giới hạn 20.000 ký tự tính trên phần chữ; AI chỉ nhận phần chữ.
+  Ghi chú cũ dạng chữ thường vẫn hiển thị và sửa được bình thường.
+- Ảnh lưu ở `BE/uploads/images` (đổi bằng `UPLOAD_DIR`), frontend chuyển tiếp `/files/...` sang backend.
+- Nội dung AI tạo từ PDF có bố cục: tiêu đề, danh sách ý chính, khái niệm in đậm, từng phần có tiêu đề riêng.
+- Trang xem ghi chú: mỗi tiêu đề hoặc dòng in đậm có nút ▾/▸ để thu gọn/mở rộng phần bên dưới, kèm nút "Thu gọn tất cả".
+
 ## Tài khoản và phân quyền
 
 - `npm run seed` tạo sẵn 3 tài khoản:
@@ -86,6 +97,7 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET, POST | `/notes` | Danh sách (`scope=mine|shared`, `subjectId`, `q`, `page`, `limit`) / tạo ghi chú |
 | POST | `/notes/import-pdf` | Tải PDF (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền. `mode=extract` (dùng khi sửa ghi chú): không cần `subjectId`, job trả `content` để chèn vào ghi chú thay vì tạo ghi chú mới |
 | GET | `/notes/import-pdf/:jobId` | Tiến độ job (`status`, `progress`, `message`, `noteId` hoặc `content` khi xong) |
+| POST | `/files/images` | Tải ảnh lên để chèn vào ghi chú (multipart `file`), trả `{url}`; `GET /files/:name` xem ảnh |
 | GET, PUT, DELETE | `/notes/:id` | Chi tiết / sửa / xóa ghi chú (xóa kèm quiz) |
 | POST | `/notes/:id/summary` | Tạo lại tóm tắt AI |
 | POST | `/notes/:id/share` | Chia sẻ cho tài khoản khác (`{email}`), chỉ chủ ghi chú |

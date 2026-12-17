@@ -6,6 +6,7 @@ import { AiError } from "./ai/index.js";
 import { config } from "./config.js";
 import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
+import { filesRouter, IMAGE_MAX_MB } from "./routes/files.js";
 import { notesRouter } from "./routes/notes.js";
 import { noteToolsRouter } from "./routes/noteTools.js";
 import { quizzesRouter } from "./routes/quizzes.js";
@@ -18,7 +19,7 @@ import { ApiError } from "./utils/http.js";
 export const app = express();
 
 app.use(cors({ origin: config.frontendOrigins }));
-app.use(express.json({ limit: "100kb" }));
+app.use(express.json({ limit: "1mb" }));
 
 app.get("/api/v1/health", (_req, res) => {
   const connected = mongoose.connection.readyState === 1;
@@ -28,6 +29,8 @@ app.get("/api/v1/health", (_req, res) => {
 });
 
 app.use("/api/v1/auth", authRouter);
+// Hình ảnh trong ghi chú: tải lên cần đăng nhập, xem thì không.
+app.use("/api/v1/files", filesRouter);
 // Ghi chú, môn học, quiz: mọi tài khoản đã đăng nhập (admin cũng dùng được), mỗi người thấy dữ liệu của mình.
 const learner = [requireAuth];
 app.use("/api/v1/subjects", learner, subjectsRouter);
@@ -55,7 +58,9 @@ app.use(
       return;
     }
     if (error instanceof multer.MulterError) {
-      const message = error.code === "LIMIT_FILE_SIZE" ? `File PDF tối đa ${config.pdfMaxMb} MB.` : "File tải lên không hợp lệ.";
+      const isImage = error.field === "file" && _req.path.startsWith("/api/v1/files");
+      const maxMb = isImage ? IMAGE_MAX_MB : config.pdfMaxMb;
+      const message = error.code === "LIMIT_FILE_SIZE" ? `File ${isImage ? "ảnh" : "PDF"} tối đa ${maxMb} MB.` : "File tải lên không hợp lệ.";
       res.status(400).json({ error: { code: "VALIDATION_ERROR", message, details: { file: message } } });
       return;
     }

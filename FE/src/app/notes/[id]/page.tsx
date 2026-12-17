@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FlashcardPanel } from "@/components/FlashcardPanel";
+import { NoteContent } from "@/components/NoteContent";
 import { NoteAsk } from "@/components/NoteAsk";
 import { ShareModal } from "@/components/ShareModal";
 import { SubjectBadge } from "@/components/SubjectBadge";
@@ -162,7 +163,7 @@ export default function NoteDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-6">
-          <article className="card whitespace-pre-wrap p-6 text-sm leading-7">{note.content}</article>
+          <NoteContent content={note.content} />
           <NoteAsk noteId={id} />
         </div>
 
