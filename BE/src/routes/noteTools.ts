@@ -5,6 +5,7 @@ import { NoteQuestion } from "../models/NoteQuestion.js";
 import { aiRateLimit } from "../utils/rateLimit.js";
 import { assertObjectId, notFound, toJson, validationError } from "../utils/http.js";
 import { assertLongEnough, findReadableNote } from "./notes.js";
+import { noteText } from "../utils/noteContent.js";
 
 /**
  * Công cụ học trên một ghi chú (chủ ghi chú và người được chia sẻ đều dùng được, dữ liệu riêng từng người):
@@ -41,7 +42,7 @@ noteToolsRouter.post("/:id/flashcards", aiRateLimit, async (req, res) => {
   const me = req.user!._id;
   const note = await findReadableNote(String(req.params.id), me);
   assertLongEnough(note);
-  const { cards, model } = await generateFlashcards(note.content, count);
+  const { cards, model } = await generateFlashcards(noteText(note.content), count);
   const deck = await FlashcardDeck.findOneAndUpdate(
     { note: note._id, owner: me },
     { cards, model },
@@ -94,7 +95,7 @@ noteToolsRouter.post("/:id/questions", aiRateLimit, async (req, res) => {
   const me = req.user!._id;
   const note = await findReadableNote(String(req.params.id), me);
   assertLongEnough(note);
-  const { answer, found, model } = await answerQuestion(note.content, question);
+  const { answer, found, model } = await answerQuestion(noteText(note.content), question);
   const item = await NoteQuestion.create({ note: note._id, owner: me, question, answer, found, model });
   res.status(201).json({ data: toJson(item) });
 });

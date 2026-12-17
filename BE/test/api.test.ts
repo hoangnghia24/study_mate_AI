@@ -290,7 +290,7 @@ describe("Nhập PDF nặng", () => {
     assert.equal(note.title, "Tài liệu thử");
     assert.equal(note.fromPdf, true);
     assert.match(note.content, /\(100 trang\)/);
-    assert.match(note.content, /Phần \d \(trang \d+–100\):/);
+    assert.match(note.content, /<h3>Phần \d \(trang \d+–100\)<\/h3>/);
     assert.doesNotMatch(note.content, /Tài liệu rất dài/);
   });
 

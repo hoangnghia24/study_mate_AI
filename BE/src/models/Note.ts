@@ -4,7 +4,8 @@ const noteSchema = new Schema(
   {
     owner: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     title: { type: String, required: true, trim: true, maxlength: 150 },
-    content: { type: String, required: true, maxlength: 20000 },
+    // HTML từ trình soạn thảo (giới hạn 20.000 ký tự chữ kiểm tra ở route) hoặc chữ thường ở ghi chú cũ.
+    content: { type: String, required: true, maxlength: 300000 },
     subject: { type: Schema.Types.ObjectId, ref: "Subject", required: true, index: true },
     // Người được chia sẻ (chỉ xem và luyện quiz, không sửa/xóa).
     sharedWith: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [], index: true },

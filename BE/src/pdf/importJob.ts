@@ -9,6 +9,7 @@
  * - Mỗi lúc chỉ xử lý 1 file để không làm quá tải laptop chạy Ollama; tối đa 3 file chờ.
  */
 import { randomUUID } from "node:crypto";
+import { escapeHtml, NOTE_TEXT_MAX, noteText, pointHtml } from "../utils/noteContent.js";
 import { readFile, rm } from "node:fs/promises";
 import { PDFParse } from "pdf-parse";
 import { AiError, extractKeyPoints, extractPartPoints, mergeKeyPoints, mergeSectionPoints } from "../ai/index.js";
@@ -26,7 +27,7 @@ const PAGES_PER_BATCH = 10;
 const MAX_JOBS_IN_QUEUE = 3;
 /** Giữ trạng thái job trong bộ nhớ 60 phút để frontend hỏi lại. */
 const JOB_TTL_MS = 60 * 60_000;
-const NOTE_MAX_CHARS = 20000;
+const NOTE_MAX_CHARS = NOTE_TEXT_MAX;
 
 export type PdfPart = { fromPage: number; toPage: number; text: string };
 
@@ -252,20 +253,28 @@ async function runJob(job: ImportJob, input: ImportInput) {
   }
 }
 
+/**
+ * Ghi chú HTML có bố cục rõ ràng: tiêu đề, danh sách ý chính, rồi từng phần có tiêu đề riêng
+ * (trang xem ghi chú cho thu gọn/mở rộng từng mục). Phần chữ không vượt NOTE_MAX_CHARS.
+ */
 export function buildNoteContent(fileName: string, pdf: PdfText, points: string[], sections: Section[]) {
-  const lines = [
-    `Ý chính rút ra từ file PDF "${fileName}" (${pdf.totalPages} trang):`,
-    "",
-    ...points.map((point) => `- ${point}`),
+  const footer = pdf.sampled
+    ? `<p><em>(Tài liệu rất dài: AI đọc ${pdf.parts.length} đoạn rải đều trong ${pdf.totalPages} trang, không đọc hết từng trang.)</em></p>`
+    : "";
+  const blocks = [
+    `<h2>📄 Ý chính rút ra từ file PDF "${escapeHtml(fileName)}" (${pdf.totalPages} trang)</h2>`,
+    `<ul>${points.map(pointHtml).join("")}</ul>`,
   ];
   if (sections.length > 1) {
-    lines.push("", "Chi tiết theo từng phần:");
+    blocks.push("<h2>Chi tiết theo từng phần</h2>");
     sections.forEach((section, i) => {
-      lines.push("", `Phần ${i + 1} (trang ${section.fromPage}–${section.toPage}):`, ...section.points.map((p) => `- ${p}`));
+      blocks.push(`<h3>Phần ${i + 1} (trang ${section.fromPage}–${section.toPage})</h3><ul>${section.points.map(pointHtml).join("")}</ul>`);
     });
   }
-  const footer = pdf.sampled
-    ? `\n\n(Tài liệu rất dài: AI đọc ${pdf.parts.length} đoạn rải đều trong ${pdf.totalPages} trang, không đọc hết từng trang.)`
-    : "";
-  return lines.join("\n").slice(0, NOTE_MAX_CHARS - footer.length) + footer;
+  // Bỏ bớt các phần cuối nếu chữ vượt giới hạn của ghi chú.
+  const limit = NOTE_MAX_CHARS - noteText(footer).length - 10;
+  while (blocks.length > 2 && noteText(blocks.join("")).length > limit) blocks.pop();
+  let html = blocks.join("");
+  if (noteText(html).length > limit) html = `<p>${escapeHtml(noteText(html).slice(0, limit))}</p>`;
+  return html + footer;
 }

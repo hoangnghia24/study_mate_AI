@@ -13,6 +13,7 @@ import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
 import { getImportJob, startImportJob } from "../pdf/importJob.js";
+import { cleanNoteHtml, isHtml, NOTE_HTML_MAX, NOTE_TEXT_MAX, noteText } from "../utils/noteContent.js";
 import { accentInsensitiveRegex } from "../utils/search.js";
 import { aiRateLimit } from "../utils/rateLimit.js";
 import { ApiError, assertObjectId, notFound, toJson, validationError } from "../utils/http.js";
@@ -61,14 +62,20 @@ async function readNoteBody(body: unknown, userId: Id) {
   if (typeof title !== "string" || !title.trim() || title.trim().length > 150) {
     errors.title = "Tiêu đề bắt buộc, 1–150 ký tự.";
   }
-  if (typeof content !== "string" || !content.trim() || content.length > 20000) {
+  // Nội dung là HTML từ trình soạn thảo (đã lọc thẻ nguy hiểm) hoặc chữ thường (ghi chú cũ, API).
+  const html = typeof content === "string" && isHtml(content) ? cleanNoteHtml(content) : content;
+  const text = typeof html === "string" ? noteText(html) : "";
+  const hasImage = typeof html === "string" && /<img\s/i.test(html);
+  if (typeof html !== "string" || (!text.trim() && !hasImage) || text.length > NOTE_TEXT_MAX) {
     errors.content = "Nội dung bắt buộc, 1–20.000 ký tự.";
+  } else if (html.length > NOTE_HTML_MAX) {
+    errors.content = "Nội dung quá dài (nhiều định dạng/bảng), hãy tách thành nhiều ghi chú.";
   }
   if (typeof subjectId !== "string" || !(await subjectExists(subjectId, userId))) {
     errors.subjectId = "Môn học không tồn tại.";
   }
   if (Object.keys(errors).length) throw validationError(errors);
-  return { title: (title as string).trim(), content: content as string, subject: subjectId as string };
+  return { title: (title as string).trim(), content: html as string, subject: subjectId as string };
 }
 
 const subjectExists = (id: string, owner: Id) =>
@@ -93,7 +100,7 @@ async function findOwnNote(id: string, userId: Id) {
 }
 
 export function assertLongEnough(note: NoteDoc) {
-  if (note.content.trim().length < 50) {
+  if (noteText(note.content).trim().length < 50) {
     throw new ApiError(422, "NOTE_CONTENT_TOO_SHORT", "Nội dung ghi chú cần ít nhất 50 ký tự để dùng AI.");
   }
 }
@@ -236,7 +243,7 @@ notesRouter.delete("/:id/share/:userId", async (req, res) => {
 notesRouter.post("/:id/summary", aiRateLimit, async (req, res) => {
   const note = await findOwnNote(String(req.params.id), req.user!._id);
   assertLongEnough(note);
-  const { points, model } = await summarizeNote(note.content);
+  const { points, model } = await summarizeNote(noteText(note.content));
   const aiSummary = { points, model, generatedAt: new Date() };
   note.set({ aiSummary });
   await note.save();
@@ -261,11 +268,11 @@ notesRouter.post("/:id/quizzes", aiRateLimit, async (req, res) => {
   assertLongEnough(note);
   // Quiz lớn mất vài phút: chạy nền, trả 202 kèm job để frontend hỏi tiến độ (giống nhập PDF).
   if (count > QUIZ_BATCH) {
-    const job = startQuizJob({ ownerId: String(req.user!._id), noteId: String(note._id), content: note.content, count });
+    const job = startQuizJob({ ownerId: String(req.user!._id), noteId: String(note._id), content: noteText(note.content), count });
     res.status(202).json({ data: job });
     return;
   }
-  const { questions, model } = await generateQuiz(note.content, count);
+  const { questions, model } = await generateQuiz(noteText(note.content), count);
   const quiz = await Quiz.create({ note: note._id, owner: req.user!._id, questions, model });
   res.status(201).json({ data: publicQuiz(quiz) });
 });
