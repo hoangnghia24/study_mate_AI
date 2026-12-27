@@ -1,5 +1,6 @@
 /**
- * Nhập tài liệu: PDF, Word (.docx), PowerPoint (.pptx) và PDF ảnh scan (AI đọc chữ trong ảnh từng trang).
+ * Nhập tài liệu: PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), PDF ảnh scan (AI đọc chữ trong ảnh từng trang),
+ * phụ đề video YouTube và bài viết trên trang web.
  * Nhập PDF nặng (tài liệu ~100 trang, giáo trình) chạy nền (job), để request không bị treo nhiều phút.
  *
  * - Đọc chữ của TẤT CẢ các trang theo lô nhỏ và nhường event loop giữa các lô → server vẫn trả lời request khác.
@@ -7,7 +8,7 @@
  *   đủ cho PDF 100–200 trang); sách dài hơn thì AI đọc 40 phần rải đều.
  * - AI rút ý chính từng phần (map). Nhiều phần thì gộp vài phần liền nhau thành ý chính của từng chương,
  *   rồi gộp các chương thành ý chính chung (reduce 2 tầng), để mỗi lần gọi AI không quá dài.
- * - Mỗi lúc chỉ xử lý 1 file để không làm quá tải laptop chạy Ollama; tối đa 3 file chờ.
+ * - Mỗi lúc chỉ xử lý 1 tài liệu để không làm quá tải laptop chạy Ollama; tối đa 3 tài liệu chờ.
  */
 import { randomUUID } from "node:crypto";
 import { escapeHtml, NOTE_TEXT_MAX, noteText, pointHtml } from "../utils/noteContent.js";
@@ -15,10 +16,12 @@ import { readFile, rm } from "node:fs/promises";
 import { PDFParse } from "pdf-parse";
 import { AiError, canReadImages, extractKeyPoints, extractPartPoints, mergeKeyPoints, mergeSectionPoints, readImageText } from "../ai/index.js";
 import { config } from "../config.js";
-import { Note } from "../models/Note.js";
+import { Note, type NoteSource } from "../models/Note.js";
 import { Subject } from "../models/Subject.js";
 import { ApiError } from "../utils/http.js";
-import { readDocx, readPptx } from "./officeText.js";
+import { readWebPage } from "../sources/webPage.js";
+import { readYoutube } from "../sources/youtube.js";
+import { readDocx, readPptx, readXlsx, splitSheet } from "./officeText.js";
 
 /** Số ký tự mỗi phần gửi cho AI (vừa num_ctx 16384 của model local). */
 export const PART_CHARS = 12000;
@@ -43,12 +46,34 @@ export type PdfText = {
   kind?: DocKind;
 };
 
-export type DocKind = "pdf" | "docx" | "pptx";
-const KIND_NAME: Record<DocKind, string> = { pdf: "PDF", docx: "Word", pptx: "PowerPoint" };
+export type FileKind = "pdf" | "docx" | "pptx" | "xlsx";
+export type LinkKind = "youtube" | "web";
+export type DocKind = FileKind | LinkKind;
 
-/** "trang 1–3", "slide 1–3"; file Word không lưu số trang nên chỉ ghi "phần". */
-const rangeLabel = (kind: DocKind, from: number, to: number) =>
-  kind === "docx" ? "" : ` (${kind === "pptx" ? "slide" : "trang"} ${from}–${to})`;
+/** `unit`: đơn vị đếm vị trí trong tài liệu; file Word và trang web không có số trang nên bỏ trống. */
+const KINDS: Record<DocKind, { icon: string; label: string; unit: string }> = {
+  pdf: { icon: "📄", label: "file PDF", unit: "trang" },
+  docx: { icon: "📄", label: "file Word", unit: "" },
+  pptx: { icon: "📄", label: "file PowerPoint", unit: "slide" },
+  xlsx: { icon: "📊", label: "file Excel", unit: "sheet" },
+  youtube: { icon: "🎬", label: "video YouTube", unit: "phút" },
+  web: { icon: "🌐", label: "trang web", unit: "" },
+};
+
+/** 3725 giây → "1:02:05". */
+export function formatTime(seconds: number) {
+  const s = Math.floor(seconds);
+  const minutes = String(Math.floor(s / 60) % 60);
+  const rest = String(s % 60).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${minutes.padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
+}
+
+/** "trang 1–3", "slide 1–3", "phút 0:00–12:30" (vị trí trong video tính bằng giây). */
+function rangeLabel(kind: DocKind, from: number, to: number) {
+  const { unit } = KINDS[kind];
+  if (!unit) return "";
+  return kind === "youtube" ? ` (${unit} ${formatTime(from)}–${formatTime(to)})` : ` (${unit} ${from}–${to})`;
+}
 
 const nextTick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -87,8 +112,14 @@ function createSplitter() {
   };
 }
 
-/** Chữ của file Word / PowerPoint, chia phần giống PDF. */
-export function readOfficeParts(data: Uint8Array, kind: "docx" | "pptx", maxParts: number): PdfText {
+/** Chữ của file Word / PowerPoint / Excel, chia phần giống PDF. */
+export function readOfficeParts(data: Uint8Array, kind: Exclude<FileKind, "pdf">, maxParts: number): PdfText {
+  if (kind === "xlsx") {
+    const sheets = readXlsx(data);
+    const splitter = createSplitter();
+    sheets.forEach((sheet, i) => splitSheet(sheet, PART_CHARS).forEach((block) => splitter.addPage(i + 1, block)));
+    return { ...splitter.finish(sheets.length, maxParts), kind };
+  }
   const pages = kind === "docx" ? [readDocx(data)] : readPptx(data);
   const splitter = createSplitter();
   pages.forEach((page, i) => {
@@ -96,6 +127,20 @@ export function readOfficeParts(data: Uint8Array, kind: "docx" | "pptx", maxPart
     if (text) splitter.addPage(i + 1, text);
   });
   return { ...splitter.finish(pages.length, maxParts), kind };
+}
+
+/** Phụ đề video hoặc bài viết trên web. `name` là tiêu đề video/trang, `url` là địa chỉ sau khi chuyển hướng. */
+async function readLink(link: LinkSource, maxParts: number): Promise<{ doc: PdfText; name: string; url: string }> {
+  const splitter = createSplitter();
+  if (link.kind === "youtube") {
+    const { title, url, captions } = await readYoutube(link.videoId);
+    captions.forEach((c) => splitter.addPage(c.start, c.text));
+    return { doc: { ...splitter.finish(captions.at(-1)?.start ?? 0, maxParts), kind: "youtube" }, name: title, url };
+  }
+  const { title, text, url } = await readWebPage(link.url);
+  const clean = cleanText(text);
+  if (clean) splitter.addPage(1, clean);
+  return { doc: { ...splitter.finish(1, maxParts), kind: "web" }, name: title, url };
 }
 
 /** PDF ảnh scan: chụp từng trang thành ảnh rồi nhờ AI chép lại chữ. */
@@ -176,7 +221,9 @@ export type ImportJob = {
 };
 
 /** Không có subjectId = chế độ "extract": chỉ trả nội dung, không tạo ghi chú. */
-type ImportInput = { ownerId: string; kind: DocKind; filePath: string; fileName: string; subjectId?: string; title?: string };
+type ImportInput = { ownerId: string; subjectId?: string; title?: string; source: FileSource | LinkSource };
+type FileSource = { kind: FileKind; filePath: string; fileName: string };
+export type LinkSource = { kind: "youtube"; videoId: string; url: URL } | { kind: "web"; url: URL };
 
 const jobs = new Map<string, ImportJob>();
 /** jobId → id người tải file (người khác không xem được tiến độ). */
@@ -204,9 +251,10 @@ export function startImportJob(input: ImportInput): ImportJob {
   }
   const job: ImportJob = {
     id: randomUUID(),
-    fileName: input.fileName,
+    // Link thì chưa biết tiêu đề, tạm hiện địa chỉ cho tới khi tải xong.
+    fileName: "fileName" in input.source ? input.source.fileName : input.source.url.href,
     status: "queued",
-    message: jobsInQueue ? "Đang chờ tài liệu trước xử lý xong..." : "Chuẩn bị đọc file...",
+    message: jobsInQueue ? "Đang chờ tài liệu trước xử lý xong..." : "Chuẩn bị đọc tài liệu...",
     progress: 0,
     noteId: null,
     content: null,
@@ -232,16 +280,32 @@ function groupsOf<T>(items: T[], size: number): T[][] {
 /** Ý chính của một chương (nhóm phần liền nhau) để ghi vào phần "chi tiết" của ghi chú. */
 export type Section = { fromPage: number; toPage: number; points: string[] };
 
+const enough = (doc: PdfText) => doc.parts.reduce((sum, part) => sum + part.text.length, 0) >= 50;
+
+/** Đọc chữ trong tài liệu và cho biết nguồn để ghi vào ghi chú. */
+async function readSource(job: ImportJob, source: ImportInput["source"]): Promise<{ doc: PdfText; origin: NoteSource }> {
+  if ("filePath" in source) return { doc: await readDocument(job, source), origin: { kind: source.kind, name: source.fileName, url: null } };
+
+  update(job, "reading", source.kind === "youtube" ? "Đang lấy phụ đề của video YouTube..." : "Đang tải trang web...", 5);
+  const { doc, name, url } = await readLink(source, config.pdfMaxParts);
+  job.fileName = name;
+  if (!enough(doc)) {
+    throw source.kind === "youtube"
+      ? new ApiError(422, "YOUTUBE_NO_CAPTIONS", "Phụ đề của video này quá ngắn để phân tích.")
+      : new ApiError(422, "WEB_NO_TEXT", "Trang web không có đủ chữ để phân tích (có thể trang cần đăng nhập hoặc chỉ hiện nội dung bằng JavaScript). Hãy sao chép nội dung vào ghi chú, hoặc in trang ra PDF rồi tải lên.");
+  }
+  return { doc, origin: { kind: source.kind, name, url } };
+}
+
 /** Đọc chữ trong file; PDF không có lớp chữ thì chuyển sang nhận dạng chữ trong ảnh. */
-async function readDocument(job: ImportJob, input: ImportInput): Promise<PdfText> {
-  const kindName = KIND_NAME[input.kind];
-  update(job, "reading", `Đang đọc chữ trong file ${kindName}...`, 2);
+async function readDocument(job: ImportJob, input: FileSource): Promise<PdfText> {
+  const { label } = KINDS[input.kind];
+  update(job, "reading", `Đang đọc chữ trong ${label}...`, 2);
   const file = await readFile(input.filePath);
-  const enough = (doc: PdfText) => doc.parts.reduce((sum, part) => sum + part.text.length, 0) >= 50;
 
   if (input.kind !== "pdf") {
     const doc = readOfficeParts(new Uint8Array(file), input.kind, config.pdfMaxParts);
-    if (!enough(doc)) throw new ApiError(422, "DOC_NO_TEXT", `File ${kindName} không có đủ chữ để phân tích.`);
+    if (!enough(doc)) throw new ApiError(422, "DOC_NO_TEXT", `Không có đủ chữ trong ${label} để phân tích.`);
     return doc;
   }
 
@@ -262,8 +326,9 @@ async function readDocument(job: ImportJob, input: ImportInput): Promise<PdfText
 
 async function runJob(job: ImportJob, input: ImportInput) {
   const startedAt = Date.now();
+  const { source } = input;
   try {
-    const pdf = await readDocument(job, input);
+    const { doc: pdf, origin } = await readSource(job, source);
 
     const { parts } = pdf;
     let result: { title: string; points: string[]; model: string };
@@ -281,7 +346,7 @@ async function runJob(job: ImportJob, input: ImportInput) {
 
       const partPoints: string[][] = [];
       for (const [i, part] of parts.entries()) {
-        step(`AI đang đọc phần ${i + 1}/${parts.length}${rangeLabel(input.kind, part.fromPage, part.toPage)}...`);
+        step(`AI đang đọc phần ${i + 1}/${parts.length}${rangeLabel(source.kind, part.fromPage, part.toPage)}...`);
         partPoints.push(await extractPartPoints(part.text, i + 1, parts.length));
       }
       for (const [g, indexes] of partGroups.entries()) {
@@ -289,7 +354,7 @@ async function runJob(job: ImportJob, input: ImportInput) {
         const toPage = parts[indexes.at(-1)!].toPage;
         let points = partPoints[indexes[0]];
         if (indexes.length > 1) {
-          step(`AI đang tổng hợp chương ${g + 1}/${partGroups.length}${rangeLabel(input.kind, fromPage, toPage)}...`);
+          step(`AI đang tổng hợp chương ${g + 1}/${partGroups.length}${rangeLabel(source.kind, fromPage, toPage)}...`);
           points = await mergeSectionPoints(indexes.map((i) => partPoints[i]));
         }
         sections.push({ fromPage, toPage, points });
@@ -298,7 +363,7 @@ async function runJob(job: ImportJob, input: ImportInput) {
       result = await mergeKeyPoints(sections.map((s) => s.points));
     }
 
-    const content = buildNoteContent(input.fileName, pdf, result.points, sections);
+    const content = buildNoteContent(origin, pdf, result.points, sections);
     if (input.subjectId) {
       update(job, "analyzing", "Đang lưu ghi chú...", 95);
       // PDF dài đọc mất nhiều phút, môn học có thể đã bị xóa trong lúc đó.
@@ -311,6 +376,7 @@ async function runJob(job: ImportJob, input: ImportInput) {
         content,
         subject: input.subjectId,
         fromPdf: true,
+        source: origin,
       });
       job.noteId = String(note._id);
     } else {
@@ -318,7 +384,7 @@ async function runJob(job: ImportJob, input: ImportInput) {
     }
     update(job, "done", "Hoàn tất!", 100);
     console.log(
-      `Imported ${input.kind} "${input.fileName}" (${pdf.totalPages} pages, ${parts.length} parts, ${sections.length} sections) ` +
+      `Imported ${source.kind} "${job.fileName}" (${parts.length} parts, ${sections.length} sections) ` +
         `with ${result.model} in ${Math.round((Date.now() - startedAt) / 1000)}s.`,
     );
   } catch (error) {
@@ -327,12 +393,12 @@ async function runJob(job: ImportJob, input: ImportInput) {
     if (error instanceof ApiError || error instanceof AiError) {
       job.error = { code: error.code, message: error.message };
     } else {
-      console.error(`Import ${input.kind} "${input.fileName}" failed:`, error);
+      console.error(`Import ${source.kind} "${job.fileName}" failed:`, error);
       job.error = { code: "INTERNAL_ERROR", message: "Đã xảy ra lỗi phía máy chủ." };
     }
   } finally {
     jobsInQueue--;
-    await rm(input.filePath, { force: true }).catch(() => undefined);
+    if ("filePath" in source) await rm(source.filePath, { force: true }).catch(() => undefined);
     setTimeout(() => {
       jobs.delete(job.id);
       jobOwners.delete(job.id);
@@ -344,14 +410,16 @@ async function runJob(job: ImportJob, input: ImportInput) {
  * Ghi chú HTML có bố cục rõ ràng: tiêu đề, danh sách ý chính, rồi từng phần có tiêu đề riêng
  * (trang xem ghi chú cho thu gọn/mở rộng từng mục). Phần chữ không vượt NOTE_MAX_CHARS.
  */
-export function buildNoteContent(fileName: string, pdf: PdfText, points: string[], sections: Section[]) {
-  const kind = pdf.kind ?? "pdf";
-  const length = kind === "docx" ? "" : ` (${pdf.totalPages} ${kind === "pptx" ? "slide" : "trang"})`;
+export function buildNoteContent(origin: NoteSource, pdf: PdfText, points: string[], sections: Section[]) {
+  const { kind, name, url } = origin;
+  const { icon, label, unit } = KINDS[kind];
+  const total = kind === "youtube" || !unit ? "" : `${pdf.totalPages} ${unit}`;
   const footer = pdf.sampled
-    ? `<p><em>(Tài liệu rất dài: AI đọc ${pdf.parts.length} đoạn${length && ` trong tổng số ${pdf.totalPages} ${kind === "pptx" ? "slide" : "trang"}`}, không đọc hết.)</em></p>`
+    ? `<p><em>(Tài liệu rất dài: AI đọc ${pdf.parts.length} đoạn${total && ` trong tổng số ${total}`}, không đọc hết.)</em></p>`
     : "";
   const blocks = [
-    `<h2>📄 Ý chính rút ra từ file ${KIND_NAME[kind]} "${escapeHtml(fileName)}"${length}</h2>`,
+    `<h2>${icon} Ý chính rút ra từ ${label} "${escapeHtml(name)}"${total && ` (${total})`}</h2>` +
+      (url ? `<p>Nguồn: <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a></p>` : ""),
     `<ul>${points.map(pointHtml).join("")}</ul>`,
   ];
   if (sections.length > 1) {

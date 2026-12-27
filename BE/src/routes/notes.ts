@@ -10,7 +10,9 @@ import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
-import { type DocKind, getImportJob, startImportJob } from "../pdf/importJob.js";
+import { type FileKind, getImportJob, type LinkSource, startImportJob } from "../pdf/importJob.js";
+import { parseUserUrl } from "../sources/safeFetch.js";
+import { isYoutubeHost, youtubeVideoId } from "../sources/youtube.js";
 import { cleanNoteHtml, isHtml, NOTE_HTML_MAX, NOTE_TEXT_MAX, noteText, visibleText } from "../utils/noteContent.js";
 import { assertNoteStillExists } from "../utils/noteGuards.js";
 import { accentInsensitiveRegex } from "../utils/search.js";
@@ -148,55 +150,83 @@ const pdfUpload = multer({
   limits: { fileSize: config.pdfMaxMb * 1024 * 1024, files: 1 },
 });
 
-/** Nhận loại file theo các byte đầu thay vì chỉ tin đuôi file: PDF có "%PDF-", Word/PowerPoint là file ZIP ("PK"). */
-async function detectKind(path: string, fileName: string): Promise<DocKind | null> {
+const ZIP_HEAD = Buffer.from("PK\x03\x04", "latin1");
+/** Định dạng OLE: file Office đời cũ (.doc, .xls, .ppt) và file Office mới có đặt mật khẩu. */
+const OLE_HEAD = Buffer.from("d0cf11e0a1b11ae1", "hex");
+
+/** Nhận loại file theo các byte đầu thay vì chỉ tin đuôi file: PDF có "%PDF-", Word/PowerPoint/Excel là file ZIP ("PK"). */
+async function detectKind(path: string, fileName: string): Promise<FileKind | "old-office" | null> {
   const handle = await open(path, "r");
   try {
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(1024), 0, 1024, 0);
     const head = buffer.subarray(0, bytesRead);
     if (head.includes("%PDF-")) return "pdf";
-    const extension = /\.(docx|pptx)$/i.exec(fileName)?.[1].toLowerCase();
-    return extension && head.subarray(0, 4).equals(Buffer.from("PK\x03\x04", "latin1")) ? (extension as DocKind) : null;
+    if (head.subarray(0, 8).equals(OLE_HEAD)) return "old-office";
+    const extension = /\.(docx|pptx|xlsx)$/i.exec(fileName)?.[1].toLowerCase();
+    return extension && head.subarray(0, 4).equals(ZIP_HEAD) ? (extension as FileKind) : null;
   } finally {
     await handle.close();
   }
 }
 
 /**
- * Tạo ghi chú từ PDF (kể cả file rất nặng, file scan), Word, PowerPoint: nhận file rồi xử lý nền.
- * multipart/form-data: file (.pdf, .docx, .pptx), subjectId, title (tùy chọn), mode (tùy chọn).
- * mode=extract (khi sửa ghi chú): không cần subjectId, job trả `content` thay vì tạo ghi chú mới.
+ * Đọc phần chung của hai API nhập tài liệu. mode=extract (dùng khi sửa ghi chú): không cần subjectId,
+ * job trả `content` để chèn thêm thay vì tạo ghi chú mới.
+ */
+async function readImportOptions(body: unknown, userId: Id, errors: Record<string, string>) {
+  const { subjectId, title, mode } = (body ?? {}) as Record<string, unknown>;
+  const extractOnly = mode === "extract";
+  if (!extractOnly && (typeof subjectId !== "string" || !(await subjectExists(subjectId, userId)))) {
+    errors.subjectId = "Môn học không tồn tại.";
+  }
+  return {
+    ownerId: String(userId),
+    subjectId: extractOnly ? undefined : (subjectId as string),
+    title: typeof title === "string" ? title.trim() : undefined,
+  };
+}
+
+/**
+ * Tạo ghi chú từ PDF (kể cả file rất nặng, file scan), Word, PowerPoint, Excel: nhận file rồi xử lý nền.
+ * multipart/form-data: file (.pdf, .docx, .pptx, .xlsx), subjectId, title (tùy chọn), mode (tùy chọn).
  * Trả 202 kèm job; frontend hỏi GET /notes/import-pdf/:jobId để biết tiến độ và noteId/content.
  */
 notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (req, res) => {
-  const { subjectId, title, mode } = (req.body ?? {}) as Record<string, unknown>;
-  // mode=extract: dùng khi sửa ghi chú, chỉ trả nội dung ý chính để chèn thêm, không tạo ghi chú mới.
-  const extractOnly = mode === "extract";
   const file = req.file;
   const fileName = file ? Buffer.from(file.originalname, "latin1").toString("utf8") : "";
   try {
     const errors: Record<string, string> = {};
     const kind = file ? await detectKind(file.path, fileName) : null;
-    if (!file) errors.file = "Hãy chọn một file PDF, Word hoặc PowerPoint.";
-    else if (!kind) errors.file = "Chỉ hỗ trợ file PDF, Word (.docx) và PowerPoint (.pptx).";
-    if (!extractOnly && (typeof subjectId !== "string" || !(await subjectExists(subjectId, req.user!._id)))) {
-      errors.subjectId = "Môn học không tồn tại.";
-    }
+    if (!file) errors.file = "Hãy chọn một file PDF, Word, PowerPoint hoặc Excel.";
+    else if (kind === "old-office") errors.file = "File Office đời cũ (.doc, .ppt, .xls) hoặc có mật khẩu chưa đọc được. Hãy mở file, bỏ mật khẩu và lưu lại dạng .docx, .pptx hoặc .xlsx.";
+    else if (!kind) errors.file = "Chỉ hỗ trợ file PDF, Word (.docx), PowerPoint (.pptx) và Excel (.xlsx).";
+    const options = await readImportOptions(req.body, req.user!._id, errors);
     if (Object.keys(errors).length) throw validationError(errors);
 
-    const job = startImportJob({
-      ownerId: String(req.user!._id),
-      kind: kind!,
-      filePath: file!.path,
-      fileName,
-      subjectId: extractOnly ? undefined : (subjectId as string),
-      title: typeof title === "string" ? title.trim() : undefined,
-    });
+    const job = startImportJob({ ...options, source: { kind: kind as FileKind, filePath: file!.path, fileName } });
     res.status(202).json({ data: job });
   } catch (error) {
     if (file) await rm(file.path, { force: true });
     throw error;
   }
+});
+
+/** Tạo ghi chú từ link video YouTube (đọc phụ đề) hoặc trang web: body {url, subjectId, title?, mode?}. Tiến độ như nhập file. */
+notesRouter.post("/import-url", aiRateLimit, async (req, res) => {
+  const errors: Record<string, string> = {};
+  const input = (req.body as { url?: unknown } | undefined)?.url;
+  const url = typeof input === "string" ? parseUserUrl(input) : null;
+  let source: LinkSource | null = null;
+  if (!url) errors.url = "Hãy dán một link hợp lệ, ví dụ https://vi.wikipedia.org/wiki/TCP.";
+  else if (isYoutubeHost(url.hostname)) {
+    const videoId = youtubeVideoId(url);
+    if (videoId) source = { kind: "youtube", videoId, url };
+    else errors.url = "Hãy dán link của một video YouTube cụ thể (không phải kênh hay danh sách phát).";
+  } else source = { kind: "web", url };
+  const options = await readImportOptions(req.body, req.user!._id, errors);
+  if (!source || Object.keys(errors).length) throw validationError(errors);
+
+  res.status(202).json({ data: startImportJob({ ...options, source }) });
 });
 
 notesRouter.get("/import-pdf/:jobId", (req, res) => {

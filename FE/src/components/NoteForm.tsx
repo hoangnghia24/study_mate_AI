@@ -108,14 +108,14 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
     }
   }
 
-  /** Chèn ý chính từ PDF (đã có tiêu đề, danh sách) vào cuối nội dung. */
-  function appendFromPdf(extra: string) {
+  /** Chèn ý chính từ tài liệu (đã có tiêu đề, danh sách) vào cuối nội dung. */
+  function appendFromSource(extra: string) {
     editor.current?.appendHtml(toHtml(extra));
   }
 
   return (
     <>
-    {note && <PdfImport onExtracted={appendFromPdf} />}
+    {note && <PdfImport onExtracted={appendFromSource} />}
     {draft && (
       <p className="mb-4 rounded-lg bg-primary-soft px-3 py-2 text-sm">
         Đã khôi phục bản nháp chưa lưu lúc {formatDateTime(draft.savedAt)}.{" "}

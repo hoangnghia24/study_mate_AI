@@ -28,6 +28,8 @@ export type Note = {
   /** Người được chia sẻ (chỉ có khi mình là chủ). */
   sharedWith: { id: string; name: string; email: string }[];
   fromPdf?: boolean;
+  /** Tài liệu AI đã đọc để tạo ghi chú; url chỉ có với video YouTube và trang web. */
+  source?: { kind: "pdf" | "docx" | "pptx" | "xlsx" | "youtube" | "web"; name: string; url: string | null } | null;
   aiSummary: AiSummary | null;
   createdAt: string;
   updatedAt: string;

@@ -21,6 +21,8 @@ const SUGGESTIONS = ["Ý chính của bài này là gì?", "Giải thích khái 
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const SOURCE_NAME = { pdf: "file PDF", docx: "file Word", pptx: "file PowerPoint", xlsx: "file Excel", youtube: "video YouTube", web: "trang web" };
+
 export default function NoteDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -166,7 +168,7 @@ export default function NoteDetailPage() {
           <SubjectBadge subject={findSubject(note.subjectId) ?? note.subject ?? undefined} />
           <h1 className="mt-2 text-3xl font-bold wrap-anywhere">{note.title}</h1>
           <p className="mt-1 text-xs text-muted">
-            Cập nhật {formatDate(note.updatedAt)} · {note.fromPdf ? "Tạo từ tài liệu" : "Ghi chú văn bản"}
+            Cập nhật {formatDate(note.updatedAt)} · {note.source ? `Tạo từ ${SOURCE_NAME[note.source.kind]}` : note.fromPdf ? "Tạo từ tài liệu" : "Ghi chú văn bản"}
             {!note.isOwner && ` · Được chia sẻ bởi ${note.owner.name}`}
             {note.isOwner && note.sharedWith.length > 0 && ` · Đang chia sẻ với ${note.sharedWith.length} người`}
           </p>

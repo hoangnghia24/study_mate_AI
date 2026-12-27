@@ -74,7 +74,7 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 - **Thi thử**: trộn câu từ nhiều ghi chú, đếm giờ theo máy chủ, hết giờ tự nộp.
 - **Biểu đồ tiến bộ** 30 ngày hoặc 12 tuần ở Tổng quan, lọc theo môn, nhắc môn giảm từ 5 điểm phần trăm.
 - **Xuất file**: ghi chú và quiz (có hoặc không có đáp án) ra Word, hoặc PDF qua hộp thoại in của trình duyệt.
-- **Nhập Word, PowerPoint, PDF ảnh scan** cùng chỗ với nhập PDF.
+- **Nhập Word, PowerPoint, Excel, PDF ảnh scan, video YouTube và trang web** cùng chỗ với nhập PDF (xem mục "Nguồn tài liệu").
 - **Thùng rác**: ghi chú đã xóa giữ 30 ngày, khôi phục thì quiz, thẻ và hỏi đáp trở lại.
 - **Menu thu gọn** (☰) trên điện thoại.
 
@@ -124,8 +124,9 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET, POST | `/subjects` | Danh sách / tạo môn học (của riêng mình) |
 | PUT, DELETE | `/subjects/:id` | Sửa / xóa môn học (409 `SUBJECT_IN_USE` nếu còn ghi chú) |
 | GET, POST | `/notes` | Danh sách (`scope=mine|shared|trash`, `subjectId`, `q`, `page`, `limit`) / tạo ghi chú |
-| POST | `/notes/import-pdf` | Tải PDF, `.docx`, `.pptx` (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền. `mode=extract` (dùng khi sửa ghi chú): không cần `subjectId`, job trả `content` để chèn vào ghi chú thay vì tạo ghi chú mới |
-| GET | `/notes/import-pdf/:jobId` | Tiến độ job (`status`, `progress`, `message`, `noteId` hoặc `content` khi xong) |
+| POST | `/notes/import-pdf` | Tải PDF, `.docx`, `.pptx`, `.xlsx` (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền. `mode=extract` (dùng khi sửa ghi chú): không cần `subjectId`, job trả `content` để chèn vào ghi chú thay vì tạo ghi chú mới |
+| POST | `/notes/import-url` | Nhập từ link video YouTube hoặc trang web: `{url, subjectId, title?, mode?}`, trả 202 kèm job như trên |
+| GET | `/notes/import-pdf/:jobId` | Tiến độ job của cả hai cách nhập (`status`, `progress`, `message`, `noteId` hoặc `content` khi xong) |
 | POST | `/files/images` | Tải ảnh lên để chèn vào ghi chú (multipart `file`), trả `{url}`; `GET /files/:name` xem ảnh |
 | GET, PUT, DELETE | `/notes/:id` | Chi tiết / sửa / chuyển ghi chú vào thùng rác. PUT gửi kèm `updatedAt` lúc mở thì trả 409 `NOTE_CONFLICT` nếu ghi chú đã được sửa ở nơi khác |
 | POST, DELETE | `/notes/trash/:id/restore`, `/notes/trash/:id`, `/notes/trash` | Khôi phục / xóa hẳn một ghi chú (kèm quiz, thẻ, ảnh) / dọn sạch thùng rác |
@@ -171,6 +172,25 @@ Thành công trả `{"data": ...}`, lỗi trả `{"error": {"code", "message", "
 Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đầu tiên cần mô hình
 đã được tải vào Ollama.
 
+## Nguồn tài liệu
+
+| Nguồn | AI đọc gì | Giới hạn |
+| --- | --- | --- |
+| PDF | Chữ của mọi trang; trang scan thì nhận dạng chữ trong ảnh | 50 MB, xem mục "PDF nặng" |
+| Word `.docx` | Đoạn văn, công thức, bảng (mỗi hàng một dòng) | Không đọc chữ trong ảnh |
+| PowerPoint `.pptx` | Chữ và bảng trên slide theo thứ tự chiếu, ghi chú diễn giả | Không đọc chữ trong ảnh |
+| Excel `.xlsx` | Các sheet đang hiện: chữ, số, ngày giờ, phần trăm, kết quả công thức đã lưu | Bỏ sheet ẩn, biểu đồ; tối đa 200 cột |
+| Video YouTube | Phụ đề (ưu tiên tiếng Việt, rồi tiếng Anh; bản người viết trước bản tự động) | Video phải có phụ đề, không riêng tư |
+| Trang web | Bài viết chính, bỏ menu và quảng cáo | 5 MB, xem được mà không cần đăng nhập hay JavaScript |
+
+- File `.doc`, `.ppt`, `.xls` đời cũ hoặc có mật khẩu: mở bằng Office rồi lưu lại dạng mới.
+- Ghi chú lưu nguồn ở trường `source` (`kind`, `name`, `url`), link gốc nằm ngay dưới tiêu đề nội dung.
+- Nhập từ link cần máy chạy backend có Internet. Nội dung tải về chỉ gửi cho Ollama trên máy.
+- Backend từ chối link trỏ về mạng nội bộ (`localhost`, IP LAN, tên miền trỏ về IP nội bộ, chuyển hướng về IP nội bộ).
+  HTML được phân tích trong luồng riêng, quá 15 giây thì dừng.
+- YouTube không có API công khai cho phụ đề, `BE/src/sources/youtube.ts` dùng địa chỉ của ứng dụng YouTube. Nếu YouTube đổi cách
+  hoạt động thì mọi video sẽ báo không có phụ đề; khi đó chỉ cần sửa file này.
+
 ## PDF nặng
 
 - File PDF lưu tạm xuống đĩa rồi được xử lý nền, mỗi lúc 1 file (tối đa 3 file chờ, quá thì
@@ -188,7 +208,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 132 test: API F1–F5, đăng nhập/phân quyền, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4
+cd BE && npm test        # 156 test: API F1–F5, đăng nhập/phân quyền, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```
