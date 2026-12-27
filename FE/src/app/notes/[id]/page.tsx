@@ -5,13 +5,19 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FlashcardPanel } from "@/components/FlashcardPanel";
 import { NoteContent } from "@/components/NoteContent";
-import { NoteAsk } from "@/components/NoteAsk";
+import { AskAI } from "@/components/AskAI";
+import { ExportMenu } from "@/components/ExportMenu";
+import { useJobs } from "@/components/JobsProvider";
 import { ShareModal } from "@/components/ShareModal";
 import { SubjectBadge } from "@/components/SubjectBadge";
 import { useAuth } from "@/components/AuthProvider";
 import { useSubjects } from "@/components/SubjectsProvider";
 import { useToast } from "@/components/ToastProvider";
-import { AiSummary, api, ApiError, errorText, isAborted, formatDate, formatDateTime, Note, Quiz, QuizJob } from "@/lib/api";
+import { AiSummary, api, ApiError, codeText, errorText, isAborted, formatDate, formatDateTime, Note, Quiz, QuizJob } from "@/lib/api";
+import { noteHtml } from "@/lib/exportFile";
+
+/** Gợi ý câu hỏi nhanh cho người mới dùng. */
+const SUGGESTIONS = ["Ý chính của bài này là gì?", "Giải thích khái niệm quan trọng nhất", "Cho một ví dụ minh họa"];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -21,6 +27,7 @@ export default function NoteDetailPage() {
   const { findSubject } = useSubjects();
   const { user: me } = useAuth();
   const toast = useToast();
+  const { doneCount, refresh: refreshJobs, watch } = useJobs();
   // Cho phép hủy chờ khi AI chạy chậm (AI vẫn có thể hoàn tất ở máy chủ).
   const waiting = useRef<AbortController | null>(null);
   useEffect(() => () => waiting.current?.abort(), []);
@@ -35,13 +42,19 @@ export default function NoteDetailPage() {
   // Tiến độ khi tạo quiz lớn chạy nền.
   const [quizJob, setQuizJob] = useState<QuizJob | null>(null);
   // Số câu quiz người dùng chọn (1–100, mặc định 5).
-  const [questionCount, setQuestionCount] = useState(5);
+  // Giữ nguyên chữ đang gõ (kể cả ô trống), chỉ đưa về khoảng hợp lệ khi rời ô hoặc tạo quiz.
+  const [countText, setCountText] = useState("5");
+  const questionCount = Math.min(100, Math.max(1, Math.round(Number(countText)) || 1));
   const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     api<Note>(`/notes/${id}`).then((res) => setNote(res.data)).catch((e) => setError(errorText(e)));
-    api<Quiz[]>(`/quizzes?noteId=${id}`).then((res) => setQuizzes(res.data)).catch(() => {});
   }, [id]);
+
+  // Quiz lớn tạo xong ở nền thì tự hiện trong lịch sử.
+  useEffect(() => {
+    api<Quiz[]>(`/quizzes?noteId=${id}`).then((res) => setQuizzes(res.data)).catch(() => {});
+  }, [id, doneCount]);
 
   async function summarize() {
     setSummarizing(true);
@@ -62,6 +75,7 @@ export default function NoteDetailPage() {
     setCreatingQuiz(true);
     setQuizError("");
     waiting.current = new AbortController();
+    let unwatch = () => {};
     try {
       const signal = waiting.current.signal;
       // Quiz đến 10 câu trả về ngay; quiz lớn hơn trả về job chạy nền, cần hỏi tiến độ.
@@ -74,6 +88,8 @@ export default function NoteDetailPage() {
       if ("status" in res.data) {
         let job: QuizJob = res.data;
         setQuizJob(job);
+        unwatch = watch(job.id); // trang này tự báo khi xong
+        void refreshJobs();
         let failures = 0;
         while (job.status === "running") {
           await sleep(2000);
@@ -84,18 +100,21 @@ export default function NoteDetailPage() {
             setQuizJob(job);
           } catch (e) {
             // Mạng chập chờn thì thử lại vài lần trước khi báo lỗi.
-            if (isAborted(e) || ++failures >= 5 || (e instanceof ApiError && e.code === "NOT_FOUND")) throw e;
+            if (isAborted(e) || ++failures >= 5 || (e instanceof ApiError && e.code === "JOB_NOT_FOUND")) throw e;
           }
         }
         if (job.status === "failed" || !job.quizId) {
-          throw new ApiError(job.error?.code ?? "INTERNAL_ERROR", job.error?.message ?? "Không tạo được quiz.");
+          const { code, message } = job.error ?? { code: "INTERNAL_ERROR", message: "Không tạo được quiz." };
+          throw new ApiError(code, codeText(code, message));
         }
         quizId = job.quizId;
         if (job.created < job.count) toast(job.message, "error");
       }
       router.push(`/quizzes/${quizId}`);
     } catch (e) {
-      if (!isAborted(e)) setQuizError(errorText(e));
+      // Hủy chờ hoặc rời trang: từ đây việc nền báo ở đầu trang.
+      if (isAborted(e)) unwatch();
+      else setQuizError(errorText(e));
       setCreatingQuiz(false);
       setQuizJob(null);
     }
@@ -103,7 +122,7 @@ export default function NoteDetailPage() {
 
   function cancelWaiting() {
     waiting.current?.abort();
-    toast("Đã hủy chờ. Nếu AI chạy xong, kết quả vẫn được lưu khi bạn tải lại trang.", "error");
+    toast("Đã hủy chờ. Nếu AI chạy xong, kết quả vẫn được lưu.", "error");
   }
 
   async function leaveShared() {
@@ -118,10 +137,10 @@ export default function NoteDetailPage() {
   }
 
   async function remove() {
-    if (!confirm("Xóa ghi chú này? Các quiz liên quan cũng sẽ bị xóa.")) return;
+    if (!confirm("Chuyển ghi chú này vào thùng rác? Bạn khôi phục được trong 30 ngày.")) return;
     try {
       await api(`/notes/${id}`, { method: "DELETE" });
-      toast("Đã xóa ghi chú.");
+      toast("Đã chuyển ghi chú vào thùng rác.");
       router.push("/notes");
     } catch (e) {
       setError(errorText(e));
@@ -135,36 +154,48 @@ export default function NoteDetailPage() {
   // Điểm cao nhất theo tỷ lệ đúng (các quiz có số câu khác nhau).
   const best = attempts.length ? attempts.reduce((a, b) => (b.score / b.total > a.score / a.total ? b : a)) : null;
 
+  const exportMenu = <ExportMenu title={note.title} items={[{ label: "ghi chú", html: () => noteHtml(note.title, note.content) }]} />;
+
   return (
     <div>
       <Link href={note.isOwner ? "/notes" : "/notes?scope=shared"} className="text-sm text-muted hover:text-ink">
         ← {note.isOwner ? "Tất cả ghi chú" : "Được chia sẻ với bạn"}
       </Link>
       <div className="mb-6 mt-3 flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <SubjectBadge subject={findSubject(note.subjectId) ?? note.subject ?? undefined} />
-          <h1 className="mt-2 text-3xl font-bold">{note.title}</h1>
+          <h1 className="mt-2 text-3xl font-bold wrap-anywhere">{note.title}</h1>
           <p className="mt-1 text-xs text-muted">
-            Cập nhật {formatDate(note.updatedAt)} · {note.fromPdf ? "Tạo từ PDF" : "Ghi chú văn bản"}
+            Cập nhật {formatDate(note.updatedAt)} · {note.fromPdf ? "Tạo từ tài liệu" : "Ghi chú văn bản"}
             {!note.isOwner && ` · Được chia sẻ bởi ${note.owner.name}`}
             {note.isOwner && note.sharedWith.length > 0 && ` · Đang chia sẻ với ${note.sharedWith.length} người`}
           </p>
         </div>
         {note.isOwner ? (
           <div className="flex flex-wrap gap-2">
+            {exportMenu}
             <button onClick={() => setSharing(true)} className="btn-outline">🤝 Chia sẻ</button>
             <Link href={`/notes/${id}/edit`} className="btn-outline">✎ Chỉnh sửa</Link>
             <button onClick={remove} className="btn-outline text-danger">🗑 Xóa</button>
           </div>
         ) : (
-          <button onClick={leaveShared} className="btn-outline">Bỏ khỏi danh sách</button>
+          <div className="flex flex-wrap gap-2">
+            {exportMenu}
+            <button onClick={leaveShared} className="btn-outline">Bỏ khỏi danh sách</button>
+          </div>
         )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-6">
           <NoteContent content={note.content} />
-          <NoteAsk noteId={id} />
+          <AskAI
+            path={`/notes/${id}/questions`}
+            title="💬 Hỏi AI về ghi chú"
+            hint="AI chỉ trả lời dựa trên nội dung ghi chú này, không dùng kiến thức bên ngoài."
+            placeholder="Đặt câu hỏi về nội dung ghi chú..."
+            suggestions={SUGGESTIONS}
+          />
         </div>
 
         <div className="space-y-4">
@@ -205,14 +236,15 @@ export default function NoteDetailPage() {
                 min={1}
                 max={100}
                 className="input w-16 px-2"
-                value={questionCount}
-                onChange={(e) => setQuestionCount(Math.min(100, Math.max(1, Math.round(Number(e.target.value)) || 1)))}
+                value={countText}
+                onChange={(e) => setCountText(e.target.value)}
+                onBlur={() => setCountText(String(questionCount))}
               />
               {[10, 20, 50, 100].map((n) => (
                 <button
                   key={n}
                   type="button"
-                  onClick={() => setQuestionCount(n)}
+                  onClick={() => setCountText(String(n))}
                   className={`flex-1 rounded-lg border text-xs font-semibold ${questionCount === n ? "border-primary bg-primary-soft text-primary" : "border-line hover:bg-canvas"}`}
                 >
                   {n}
@@ -261,10 +293,16 @@ export default function NoteDetailPage() {
                     {quiz.questions.length} câu · {formatDateTime(quiz.createdAt)} · {quiz.attempts.length} lần làm
                   </p>
                   {quiz.attempts.length > 0 && (
-                    <p className="mt-1 text-xs">
-                      Điểm: {quiz.attempts.map((a) => `${a.score}/${a.total}`).join(", ")}
+                    <p className="mt-1 flex flex-wrap gap-x-2 text-xs">
+                      Xem lại:
+                      {quiz.attempts.map((a, n) => (
+                        <Link key={n} href={`/quizzes/${quiz.id}/attempts/${n}`} className="font-medium text-primary underline" title={`Lần ${n + 1}, ${formatDateTime(a.submittedAt)}`}>
+                          {a.score}/{a.total}
+                        </Link>
+                      ))}
                     </p>
                   )}
+                  <Link href={`/quizzes/${quiz.id}/edit`} className="mt-1 inline-block text-xs text-muted hover:text-ink">✎ Sửa câu hỏi</Link>
                 </li>
               ))}
             </ul>

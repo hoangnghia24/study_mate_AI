@@ -1,6 +1,10 @@
 import { Router } from "express";
 import type { Types } from "mongoose";
 import { Note } from "../models/Note.js";
+import { answerFromNotes } from "../ai/index.js";
+import { SubjectQuestion } from "../models/SubjectQuestion.js";
+import { aiRateLimit } from "../utils/rateLimit.js";
+import { findPassages } from "../utils/subjectIndex.js";
 import { Subject } from "../models/Subject.js";
 import { ApiError, assertObjectId, notFound, toJson, validationError } from "../utils/http.js";
 
@@ -55,7 +59,66 @@ subjectsRouter.delete("/:id", async (req, res) => {
   if (await Note.exists({ subject: req.params.id, owner: req.user!._id })) {
     throw new ApiError(409, "SUBJECT_IN_USE", "Không thể xóa môn học đang có ghi chú.");
   }
+  if (await Note.exists({ subject: req.params.id, owner: req.user!._id }).setOptions({ withDeleted: true })) {
+    throw new ApiError(409, "SUBJECT_IN_TRASH", "Môn này còn ghi chú trong thùng rác. Hãy khôi phục hoặc xóa hẳn các ghi chú đó trước.");
+  }
   const subject = await Subject.findOneAndDelete({ _id: req.params.id, owner: req.user!._id });
   if (!subject) throw notFound("subject");
+  await SubjectQuestion.deleteMany({ subject: subject._id });
+  res.status(204).end();
+});
+
+/* ---------- Hỏi AI trên cả môn học ---------- */
+
+const QUESTION_HISTORY = 20;
+
+async function findSubject(id: string, owner: Types.ObjectId) {
+  assertObjectId(id, "subject");
+  const subject = await Subject.findOne({ _id: id, owner });
+  if (!subject) throw notFound("subject");
+  return subject;
+}
+
+subjectsRouter.get("/:id/questions", async (req, res) => {
+  const subject = await findSubject(req.params.id, req.user!._id);
+  const items = await SubjectQuestion.find({ owner: req.user!._id, subject: subject._id }).sort({ createdAt: -1 }).limit(QUESTION_HISTORY);
+  res.json({ data: items.map(toJson) });
+});
+
+/** Hỏi AI một câu dựa trên mọi ghi chú của môn: body {question} 3–500 ký tự. */
+subjectsRouter.post("/:id/questions", aiRateLimit, async (req, res) => {
+  const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
+  if (question.length < 3 || question.length > 500) throw validationError({ question: "Câu hỏi cần 3–500 ký tự." });
+  const me = req.user!._id;
+  const subject = await findSubject(String(req.params.id), me);
+  const passages = await findPassages(me, String(subject._id), question);
+  if (!passages) throw new ApiError(422, "SUBJECT_EMPTY", "Môn này chưa có ghi chú nào có nội dung để hỏi.");
+
+  // Gom các đoạn của cùng một ghi chú lại với nhau.
+  const notes = new Map<string, { noteId: string; title: string; text: string }>();
+  for (const p of passages) {
+    const note = notes.get(p.noteId);
+    if (note) note.text += `\n…\n${p.text}`;
+    else notes.set(p.noteId, { ...p });
+  }
+  const list = [...notes.values()];
+  const { answer, found, notes: used, model } = await answerFromNotes(list, question);
+  // AI chạy lâu: môn có thể đã bị xóa trong lúc chờ.
+  await findSubject(String(subject._id), me);
+  const item = await SubjectQuestion.create({
+    owner: me,
+    subject: subject._id,
+    question,
+    answer,
+    found,
+    model,
+    sources: found ? used.map((i) => ({ noteId: list[i].noteId, title: list[i].title })) : [],
+  });
+  res.status(201).json({ data: toJson(item) });
+});
+
+subjectsRouter.delete("/:id/questions", async (req, res) => {
+  const subject = await findSubject(req.params.id, req.user!._id);
+  await SubjectQuestion.deleteMany({ owner: req.user!._id, subject: subject._id });
   res.status(204).end();
 });

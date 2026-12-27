@@ -16,7 +16,7 @@ export function FlashcardPanel({ noteId }: { noteId: string }) {
   }, [noteId]);
 
   async function create() {
-    if (deck && !confirm("Tạo bộ thẻ mới sẽ thay bộ thẻ hiện tại. Tiếp tục?")) return;
+    if (deck && !confirm("Tạo bộ thẻ mới sẽ thay bộ thẻ hiện tại (kể cả thẻ bạn tự sửa và lịch ôn). Tiếp tục?")) return;
     setCreating(true);
     setError("");
     try {
@@ -29,6 +29,7 @@ export function FlashcardPanel({ noteId }: { noteId: string }) {
     }
   }
 
+  const due = deck?.cards.filter((c) => c.due).length ?? 0;
   const known = deck?.cards.filter((c) => c.known).length ?? 0;
 
   return (
@@ -38,7 +39,7 @@ export function FlashcardPanel({ noteId }: { noteId: string }) {
         <p className="mt-2 text-sm text-muted">Đang tải...</p>
       ) : deck ? (
         <>
-          <p className="mb-2 mt-1 text-xs text-muted">{deck.cards.length} thẻ · đã nhớ {known}/{deck.cards.length}</p>
+          <p className="mb-2 mt-1 text-xs text-muted">{deck.cards.length} thẻ · đã nhớ {known}/{deck.cards.length} · {due ? `${due} thẻ cần ôn` : "chưa thẻ nào tới hạn"}</p>
           <div className="mb-3 h-2 overflow-hidden rounded-full bg-canvas">
             <div className="h-full bg-success transition-all" style={{ width: `${(known / deck.cards.length) * 100}%` }} />
           </div>

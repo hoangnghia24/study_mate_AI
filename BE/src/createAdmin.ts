@@ -6,7 +6,7 @@
 import mongoose from "mongoose";
 import { config } from "./config.js";
 import { User } from "./models/User.js";
-import { hashPassword } from "./utils/auth.js";
+import { hashPassword, setPassword } from "./utils/auth.js";
 
 async function createAdmin() {
   const [email, password, name = "Quản trị viên"] = process.argv.slice(2);
@@ -14,14 +14,13 @@ async function createAdmin() {
     throw new Error('Cách dùng: npm run create-admin -- email@quan.tri matkhau "Họ tên" (mật khẩu ≥ 6 ký tự)');
   }
   await mongoose.connect(config.mongoUri);
-  const passwordHash = await hashPassword(password);
   const existing = await User.findOne({ email: email.trim().toLowerCase() });
   if (existing) {
-    existing.set({ role: "admin", passwordHash, locked: false });
-    await existing.save();
+    existing.set({ role: "admin", locked: false });
+    await setPassword(existing, password);
     console.log(`Đã chuyển ${existing.email} thành tài khoản quản trị và đặt lại mật khẩu.`);
   } else {
-    await User.create({ name, email: email.trim(), passwordHash, role: "admin" });
+    await User.create({ name, email: email.trim(), passwordHash: await hashPassword(password), role: "admin" });
     console.log(`Đã tạo tài khoản quản trị ${email}.`);
   }
 }

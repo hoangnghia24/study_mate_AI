@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { SubjectBadge } from "@/components/SubjectBadge";
+import { useJobs } from "@/components/JobsProvider";
 import { useSubjects } from "@/components/SubjectsProvider";
 import { api, errorText, formatDate, ListMeta, Note } from "@/lib/api";
 import { htmlText } from "@/lib/noteHtml";
@@ -16,10 +17,16 @@ function NotesList() {
   const shared = params.get("scope") === "shared";
   const subjectId = shared ? "" : (params.get("subjectId") ?? "");
   const { subjects, findSubject } = useSubjects();
+  // Có ghi chú vừa được tạo xong từ tài liệu thì tải lại danh sách.
+  const { doneCount } = useJobs();
 
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
+  // Trang gắn với bộ lọc đang xem: đổi môn, tab hay từ khóa (kể cả bấm ở thanh bên) thì tự về trang 1.
+  const listKey = `${shared}|${subjectId}|${q}`;
+  const [paging, setPaging] = useState({ key: listKey, page: 1 });
+  const page = paging.key === listKey ? paging.page : 1;
+  const setPage = (n: number) => setPaging({ key: listKey, page: n });
   const [notes, setNotes] = useState<Note[]>([]);
   const [meta, setMeta] = useState<ListMeta>({ page: 1, limit: LIMIT, total: 0 });
   const [loadedKey, setLoadedKey] = useState("");
@@ -27,10 +34,7 @@ function NotesList() {
 
   // Debounce 300 ms cho ô tìm kiếm.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setQ(search.trim());
-      setPage(1);
-    }, 300);
+    const timer = setTimeout(() => setQ(search.trim()), 300);
     return () => clearTimeout(timer);
   }, [search]);
 
@@ -52,7 +56,7 @@ function NotesList() {
     return () => {
       cancelled = true;
     };
-  }, [subjectId, q, page, shared]);
+  }, [subjectId, q, page, shared, doneCount]);
 
   const currentKey = new URLSearchParams({
     page: String(page),
@@ -94,10 +98,7 @@ function NotesList() {
         ].map((tab) => (
           <button
             key={tab.href}
-            onClick={() => {
-              setPage(1);
-              router.push(tab.href);
-            }}
+            onClick={() => router.push(tab.href)}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab.active ? "border-primary text-primary" : "border-transparent text-muted hover:text-ink"}`}
           >
             {tab.label}
@@ -115,10 +116,7 @@ function NotesList() {
         {!shared && <select
           className="input w-full sm:w-48"
           value={subjectId}
-          onChange={(e) => {
-            setPage(1);
-            router.push(e.target.value ? `/notes?subjectId=${e.target.value}` : "/notes");
-          }}
+          onChange={(e) => router.push(e.target.value ? `/notes?subjectId=${e.target.value}` : "/notes")}
         >
           <option value="">Tất cả môn học</option>
           {subjects.map((s) => (
@@ -149,8 +147,8 @@ function NotesList() {
               <SubjectBadge subject={findSubject(note.subjectId) ?? note.subject ?? undefined} />
               {note.sharedWith.length > 0 && <span className="badge bg-canvas text-muted">🤝 {note.sharedWith.length}</span>}
             </div>
-            <h3 className="mb-2 font-semibold">{note.title}</h3>
-            <p className="mb-4 line-clamp-2 flex-1 text-sm text-muted">{htmlText(note.content)}</p>
+            <h3 className="mb-2 font-semibold wrap-anywhere">{note.title}</h3>
+            <p className="mb-4 line-clamp-2 flex-1 text-sm text-muted wrap-anywhere">{htmlText(note.content)}</p>
             <div className="flex items-center justify-between text-xs text-muted">
               <span>🕒 {formatDate(note.updatedAt)}{!note.isOwner && ` · của ${note.owner.name}`}</span>
               {note.aiSummary && <span className="text-violet" title="Đã có tóm tắt AI">✨</span>}

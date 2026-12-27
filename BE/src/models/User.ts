@@ -10,6 +10,12 @@ const userSchema = new Schema(
     // Tài khoản bị khóa không đăng nhập và không gọi API được.
     locked: { type: Boolean, default: false },
     lastLoginAt: { type: Date, default: null },
+    // Tăng khi đổi mật khẩu để mọi token đăng nhập cũ mất hiệu lực.
+    tokenVersion: { type: Number, default: 0 },
+    // Quên mật khẩu: chỉ lưu mã băm của token trong link; resetRequestedAt để quản trị viên biết ai đang chờ.
+    resetTokenHash: { type: String, default: null },
+    resetExpiresAt: { type: Date, default: null },
+    resetRequestedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

@@ -36,7 +36,10 @@ export function plainToHtml(text: string) {
 
 export const toHtml = (content: string) => (isHtml(content) ? content : plainToHtml(content));
 
-/** Chữ thuần của HTML (đếm ký tự, xem trước trong danh sách). */
+/**
+ * Chữ thuần của HTML (đếm ký tự, xem trước trong danh sách).
+ * PHẢI giống hệt `visibleText` ở BE/src/utils/noteContent.ts, nếu không bộ đếm trên web và backend sẽ lệch nhau.
+ */
 export function htmlText(content: string) {
   if (!isHtml(content)) return content;
   return content

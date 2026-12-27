@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { CardList } from "@/components/CardList";
+import { FlipCard } from "@/components/FlipCard";
 import { api, errorText, FlashcardDeck, Note } from "@/lib/api";
 
 /** Ôn thẻ ghi nhớ: lật thẻ, tự đánh giá "đã nhớ" / "chưa nhớ", có thể chỉ ôn các thẻ chưa nhớ. */
@@ -38,7 +40,7 @@ export default function FlashcardsPage() {
   // Phím tắt: Space lật thẻ, ← → chuyển thẻ.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea, details")) return;
       if (e.key === " ") {
         e.preventDefault();
         setFlipped((f) => !f);
@@ -83,7 +85,7 @@ export default function FlashcardsPage() {
   if (deck === undefined || !note) return <p className="text-sm text-muted">Đang tải thẻ ghi nhớ...</p>;
 
   const back = (
-    <Link href={`/notes/${id}`} className="text-sm text-muted hover:text-ink">← {note.title}</Link>
+    <Link href={`/notes/${id}`} className="text-sm text-muted wrap-anywhere hover:text-ink">← {note.title}</Link>
   );
 
   if (!deck) {
@@ -108,7 +110,7 @@ export default function FlashcardsPage() {
         <div>
           <h1 className="text-3xl font-bold">Thẻ ghi nhớ</h1>
           <p className="mt-1 text-sm text-muted">
-            {deck.cards.length} thẻ · đã nhớ {known}/{deck.cards.length} · Bấm vào thẻ (hoặc phím Space) để lật
+            {deck.cards.length} thẻ · đã nhớ {known}/{deck.cards.length} · Bấm vào thẻ (hoặc phím Space) để lật. Thẻ đã nhớ được hẹn ngày <Link href="/review/flashcards" className="text-primary underline">ôn lại</Link>.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -159,21 +161,13 @@ export default function FlashcardsPage() {
         </div>
       ) : (
         <div className="mx-auto max-w-xl">
-          <button
-            type="button"
-            onClick={() => setFlipped((f) => !f)}
-            aria-label={flipped ? "Mặt sau thẻ" : "Mặt trước thẻ"}
-            className={`card flex min-h-64 w-full flex-col items-center justify-center p-8 text-center transition ${
-              flipped ? "border-violet! bg-violet-soft!" : "hover:shadow-md"
-            }`}
-          >
-            <span className="badge mb-4 bg-white text-muted">
-              Thẻ {index + 1}/{order.length} · {flipped ? "Mặt sau" : "Mặt trước"}
-              {card.known && " · ✓ đã nhớ"}
-            </span>
-            <span className={flipped ? "text-base leading-7" : "text-xl font-bold"}>{flipped ? card.back : card.front}</span>
-            {!flipped && <span className="mt-6 text-xs text-muted">Nhấn để xem đáp án</span>}
-          </button>
+          <FlipCard
+            front={card.front}
+            back={card.back}
+            label={`Thẻ ${index + 1}/${order.length}${card.known ? " · ✓ đã nhớ" : ""}`}
+            flipped={flipped}
+            onFlip={() => setFlipped((f) => !f)}
+          />
 
           <div className="mt-5 grid grid-cols-2 gap-3">
             <button className="btn-outline text-danger" onClick={() => mark(false)}>✗ Chưa nhớ</button>
@@ -190,6 +184,16 @@ export default function FlashcardsPage() {
           <p className="mt-4 text-center text-[11px] text-muted">Thẻ do AI tạo từ ghi chú, hãy kiểm tra lại nội dung.</p>
         </div>
       )}
+      <CardList
+        deck={deck}
+        onChange={(next) => {
+          setDeck(next);
+          // Thẻ bị xóa thì rời lượt ôn, thẻ mới thêm vào cuối lượt.
+          const ids = next?.cards.map((c) => c.id) ?? [];
+          const old = new Set(deck.cards.map((c) => c.id));
+          setOrder((list) => [...list.filter((cardId) => ids.includes(cardId)), ...ids.filter((cardId) => !old.has(cardId))]);
+        }}
+      />
     </div>
   );
 }

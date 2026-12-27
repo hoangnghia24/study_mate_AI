@@ -1,23 +1,22 @@
 import { Router } from "express";
-import type { Types } from "mongoose";
 import { Note } from "../models/Note.js";
 import { FlashcardDeck } from "../models/FlashcardDeck.js";
 import { NoteQuestion } from "../models/NoteQuestion.js";
+import { Exam } from "../models/Exam.js";
+import { SubjectQuestion } from "../models/SubjectQuestion.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
-import { publicUser } from "../utils/auth.js";
+import { createResetLink, publicUser } from "../utils/auth.js";
 import { ApiError, assertObjectId, notFound, validationError } from "../utils/http.js";
+import { DAY, dayKey } from "../utils/schedule.js";
 import { accentInsensitiveRegex } from "../utils/search.js";
+import { purgeNotes } from "../utils/trash.js";
 
 /** Quản trị: thống kê toàn trang và quản lý tài khoản. */
 export const adminRouter = Router();
 
-const DAY = 24 * 60 * 60 * 1000;
 const percent = (score: number, total: number) => (total ? Math.round((score / total) * 100) : null);
-
-/** Ngày dạng YYYY-MM-DD theo giờ Việt Nam (UTC+7). */
-const dayKey = (date: Date) => new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 adminRouter.get("/stats", async (_req, res) => {
   const [users, notes, quizzes, subjects] = await Promise.all([
@@ -87,10 +86,18 @@ adminRouter.get("/users", async (req, res) => {
     : {};
   const [users, noteCounts] = await Promise.all([
     User.find(filter).sort({ createdAt: -1 }),
-    Note.aggregate<{ _id: unknown; count: number }>([{ $group: { _id: "$owner", count: { $sum: 1 } } }]),
+    Note.aggregate<{ _id: unknown; count: number }>([
+      { $match: { deletedAt: null } },
+      { $group: { _id: "$owner", count: { $sum: 1 } } },
+    ]),
   ]);
   const counts = new Map(noteCounts.map((c) => [String(c._id), c.count]));
-  res.json({ data: users.map((u) => ({ ...publicUser(u), notes: counts.get(String(u._id)) ?? 0 })) });
+  res.json({ data: users.map((u) => ({
+      ...publicUser(u),
+      notes: counts.get(String(u._id)) ?? 0,
+      // Đang chờ quản trị viên gửi link đặt lại mật khẩu.
+      resetRequestedAt: u.resetRequestedAt,
+    })) });
 });
 
 async function findOtherUser(id: string, me: string) {
@@ -115,18 +122,29 @@ adminRouter.patch("/users/:id", async (req, res) => {
   res.json({ data: publicUser(user) });
 });
 
+/** Tạo link đặt lại mật khẩu (dùng một lần, hạn 24 giờ) để quản trị viên gửi cho người dùng. */
+adminRouter.post("/users/:id/reset-link", async (req, res) => {
+  const user = await findOtherUser(String(req.params.id), String(req.user!._id));
+  user.resetRequestedAt = null;
+  res.status(201).json({ data: { link: await createResetLink(user, 24) } });
+});
+
 /** Xóa tài khoản kèm toàn bộ dữ liệu của người đó. */
 adminRouter.delete("/users/:id", async (req, res) => {
   const user = await findOtherUser(String(req.params.id), String(req.user!._id));
-  const noteIds = (await Note.find({ owner: user._id }, { _id: 1 })).map((n) => n._id as Types.ObjectId);
-  await Quiz.deleteMany({ owner: user._id });
-  await Quiz.deleteMany({ note: { $in: noteIds } });
-  const mineOrOnMyNotes = { $or: [{ owner: user._id }, { note: { $in: noteIds } }] };
-  await FlashcardDeck.deleteMany(mineOrOnMyNotes);
-  await NoteQuestion.deleteMany(mineOrOnMyNotes);
-  await Note.deleteMany({ owner: user._id });
-  await Note.updateMany({ sharedWith: user._id }, { $pull: { sharedWith: user._id } });
-  await Subject.deleteMany({ owner: user._id });
+  const mine = { owner: user._id };
+  await purgeNotes(mine);
+  // Dữ liệu người này tạo trên ghi chú được chia sẻ.
+  await Promise.all([
+    Quiz.deleteMany(mine),
+    FlashcardDeck.deleteMany(mine),
+    NoteQuestion.deleteMany(mine),
+    SubjectQuestion.deleteMany(mine),
+    Exam.deleteMany(mine),
+  ]);
+  await Note.updateMany({ sharedWith: user._id }, { $pull: { sharedWith: user._id } }, { timestamps: false })
+    .setOptions({ withDeleted: true });
+  await Subject.deleteMany(mine);
   await user.deleteOne();
   res.status(204).end();
 });

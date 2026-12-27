@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { createHash, randomBytes } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { isValidObjectId } from "mongoose";
@@ -19,9 +20,34 @@ declare global {
 export const hashPassword = (password: string) => bcrypt.hash(password, 10);
 export const checkPassword = (password: string, hash: string) => bcrypt.compare(password, hash);
 
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Đặt mật khẩu mới: đăng xuất mọi nơi và hủy link đặt lại mật khẩu đang chờ. */
+export async function setPassword(user: UserDoc, password: string) {
+  user.set({
+    passwordHash: await hashPassword(password),
+    tokenVersion: (user.tokenVersion ?? 0) + 1,
+    resetTokenHash: null,
+    resetExpiresAt: null,
+    resetRequestedAt: null,
+  });
+  await user.save();
+}
+
+/** Tạo link đặt lại mật khẩu dùng một lần (link cũ mất hiệu lực). DB chỉ lưu mã băm. */
+export async function createResetLink(user: UserDoc, hours: number) {
+  const token = randomBytes(32).toString("base64url");
+  user.set({ resetTokenHash: sha256(token), resetExpiresAt: new Date(Date.now() + hours * 60 * 60 * 1000) });
+  await user.save();
+  return `${config.frontendOrigins[0]}/reset-password?token=${token}`;
+}
+
+export const findUserByResetToken = (token: string) =>
+  User.findOne({ resetTokenHash: sha256(token), resetExpiresAt: { $gt: new Date() } });
+
 /** Token đăng nhập hết hạn sau 7 ngày. */
 export const signToken = (user: UserDoc) =>
-  jwt.sign({ sub: String(user._id), role: user.role }, config.jwtSecret, { expiresIn: "7d" });
+  jwt.sign({ sub: String(user._id), role: user.role, ver: user.tokenVersion ?? 0 }, config.jwtSecret, { expiresIn: "7d" });
 
 export const publicUser = (user: UserDoc) => ({
   id: String(user._id),
@@ -39,14 +65,15 @@ const unauthorized = () => new ApiError(401, "UNAUTHORIZED", "Bạn cần đăng
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   if (!token) throw unauthorized();
-  let userId: string;
+  let payload: jwt.JwtPayload;
   try {
-    userId = String((jwt.verify(token, config.jwtSecret) as jwt.JwtPayload).sub);
+    payload = jwt.verify(token, config.jwtSecret) as jwt.JwtPayload;
   } catch {
     throw unauthorized();
   }
-  const user = isValidObjectId(userId) ? await User.findById(userId) : null;
-  if (!user) throw unauthorized();
+  const user = isValidObjectId(payload.sub) ? await User.findById(payload.sub) : null;
+  // Token cấp trước lần đổi mật khẩu gần nhất thì không dùng được nữa.
+  if (!user || (payload.ver ?? 0) !== (user.tokenVersion ?? 0)) throw unauthorized();
   if (user.locked) throw new ApiError(403, "ACCOUNT_LOCKED", "Tài khoản của bạn đã bị khóa.");
   req.user = user;
   next();

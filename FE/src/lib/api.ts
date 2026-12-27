@@ -31,6 +31,8 @@ export type Note = {
   aiSummary: AiSummary | null;
   createdAt: string;
   updatedAt: string;
+  /** Có giá trị khi ghi chú đang ở thùng rác. */
+  deletedAt?: string | null;
 };
 
 export type QuizOption = { key: string; text: string };
@@ -40,8 +42,33 @@ export type Quiz = {
   noteId: string;
   model: string;
   createdAt: string;
-  questions: { id: string; question: string; options: QuizOption[] }[];
+  questions: { id: string; question: string; options: QuizOption[]; flagged: boolean }[];
   attempts: { score: number; total: number; submittedAt: string }[];
+};
+
+/** Câu hỏi kèm đáp án (trang sửa quiz, xuất file). */
+export type FullQuestion = {
+  id: string;
+  question: string;
+  options: QuizOption[];
+  correctKey: string;
+  explanation: string;
+  flagged: boolean;
+};
+
+/** Kết quả một câu: dùng cho quiz vừa nộp, xem lại lần làm cũ và bài thi thử. */
+export type QuestionResult = {
+  questionId: string;
+  question: string;
+  options: QuizOption[];
+  /** null: bỏ trống (chỉ có ở bài thi thử). */
+  selectedKey: string | null;
+  correctKey: string;
+  isCorrect: boolean;
+  explanation: string;
+  /** Câu hỏi đã được sửa sau lần làm này. */
+  edited?: boolean;
+  noteTitle?: string;
 };
 
 export type SubmitResult = {
@@ -49,15 +76,45 @@ export type SubmitResult = {
   score: number;
   total: number;
   submittedAt: string;
-  results: {
-    questionId: string;
-    question: string;
-    options: QuizOption[];
-    selectedKey: string;
-    correctKey: string;
-    isCorrect: boolean;
-    explanation: string;
-  }[];
+  results: QuestionResult[];
+};
+
+export type AttemptDetail = SubmitResult & { noteId: string; deletedQuestions: number };
+
+export type ExamSource = { noteId: string; title: string; subjectId: string | null; questions: number };
+
+/** Dòng trong lịch sử thi thử. */
+export type ExamSummary = {
+  id: string;
+  minutes: number;
+  startedAt: string;
+  secondsLeft: number;
+  submittedAt: string | null;
+  /** Nộp sau khi đã hết giờ. */
+  late: boolean;
+  score: number | null;
+  total: number;
+  notes: string[];
+};
+
+/** Bài thi: chỉ có đáp án sau khi nộp. */
+export type Exam = Omit<ExamSummary, "notes"> & {
+  questions: ({ id: string; noteTitle: string; question: string; options: QuizOption[] } & Partial<
+    Pick<QuestionResult, "selectedKey" | "correctKey" | "isCorrect" | "explanation">
+  >)[];
+};
+
+/** Việc chạy nền (tạo quiz lớn, nhập tài liệu). */
+export type Job = {
+  id: string;
+  kind: "quiz" | "import";
+  title: string;
+  status: "running" | "done" | "failed";
+  message: string;
+  progress: number;
+  noteId: string | null;
+  quizId: string | null;
+  createdAt: string;
 };
 
 export type PdfImportJob = {
@@ -95,6 +152,8 @@ export type Stats = {
     averageScore: number | null;
     /** Số câu đang sai cần ôn lại. */
     mistakes: number;
+    /** Số thẻ ghi nhớ tới ngày ôn. */
+    dueCards: number;
   };
   bySubject: {
     subjectId: string;
@@ -106,6 +165,8 @@ export type Stats = {
     averageScore: number | null;
   }[];
   recentAttempts: { quizId: string; noteId: string; noteTitle: string; score: number; total: number; submittedAt: string }[];
+  /** Điểm quiz gộp theo ngày (giờ Việt Nam) và môn trong 12 tuần gần nhất. */
+  progress: { date: string; subjectId: string | null; score: number; total: number }[];
 };
 
 /** Bộ thẻ ghi nhớ AI của một ghi chú (riêng từng người). */
@@ -115,16 +176,31 @@ export type FlashcardDeck = {
   model: string;
   createdAt: string;
   updatedAt: string;
-  cards: { id: string; front: string; back: string; known: boolean }[];
+  cards: Flashcard[];
 };
 
-/** Một câu hỏi người học hỏi AI về ghi chú. */
-export type NoteQuestion = {
+export type Flashcard = {
+  id: string;
+  front: string;
+  back: string;
+  known: boolean;
+  /** Ngày ôn kế tiếp; null = thẻ mới, chưa ôn lần nào. */
+  dueAt: string | null;
+  /** Đã tới ngày ôn. */
+  due: boolean;
+};
+
+export type DueCard = { id: string; noteId: string; noteTitle: string; front: string; back: string; dueAt: string | null };
+
+/** Một câu hỏi người học hỏi AI về ghi chú hoặc cả môn học. */
+export type AiQuestion = {
   id: string;
   question: string;
   answer: string;
   /** false nếu ghi chú không có thông tin để trả lời. */
   found: boolean;
+  /** Các ghi chú AI đã dùng (chỉ có khi hỏi theo môn). */
+  sources?: { noteId: string; title: string }[];
   createdAt: string;
 };
 
@@ -169,9 +245,9 @@ export type AdminStats = {
   topUsers: { id: string; name: string; email: string; notes: number; quizzes: number; attempts: number }[];
 };
 
-export type AdminUser = User & { notes: number };
+export type AdminUser = User & { notes: number; resetRequestedAt: string | null };
 
-export type ListMeta = { page: number; limit: number; total: number };
+export type ListMeta = { page: number; limit: number; total: number; trashDays?: number };
 
 const baseUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
 
@@ -189,9 +265,7 @@ const messages: Record<string, string> = {
   UNAUTHORIZED: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.",
   FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
   CANNOT_CHANGE_SELF: "Không thể khóa, đổi quyền hoặc xóa chính tài khoản của bạn.",
-  PDF_NO_TEXT: "PDF không có đủ chữ để phân tích (có thể là file ảnh scan).",
   PDF_UNREADABLE: "Không đọc được file PDF (file hỏng hoặc có mật khẩu).",
-  PDF_BUSY: "Máy chủ đang xử lý nhiều file PDF, hãy thử lại sau ít phút.",
   QUIZ_BUSY: "Máy chủ đang tạo nhiều quiz lớn, hãy thử lại sau ít phút.",
   INTERNAL_ERROR: "Máy chủ gặp lỗi. Hãy thử lại sau.",
   NETWORK_ERROR: "Không kết nối được máy chủ.",
@@ -209,7 +283,7 @@ export class ApiError extends Error {
 }
 
 // Token đăng nhập lưu trong localStorage của trình duyệt.
-const TOKEN_KEY = "studymate_token";
+export const TOKEN_KEY = "studymate_token";
 export const getToken = () => (typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY));
 export const setToken = (token: string | null) =>
   token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY);
@@ -245,7 +319,8 @@ export async function api<T, M = ListMeta>(
   const json = await response.json().catch(() => null);
   if (!response.ok) {
     const code: string = json?.error?.code ?? "INTERNAL_ERROR";
-    if (token && (code === "UNAUTHORIZED" || code === "ACCOUNT_LOCKED")) {
+    // So với token hiện tại: tab khác đã đăng xuất thì cũng về trang đăng nhập, còn vừa đăng nhập lại thì giữ phiên mới.
+    if (getToken() === token && (code === "UNAUTHORIZED" || code === "ACCOUNT_LOCKED")) {
       setToken(null);
       window.dispatchEvent(new Event(LOGGED_OUT_EVENT));
     }

@@ -6,7 +6,9 @@ import { AiError } from "./ai/index.js";
 import { config } from "./config.js";
 import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
+import { examsRouter } from "./routes/exams.js";
 import { filesRouter, IMAGE_MAX_MB } from "./routes/files.js";
+import { jobsRouter } from "./routes/jobs.js";
 import { notesRouter } from "./routes/notes.js";
 import { noteToolsRouter } from "./routes/noteTools.js";
 import { quizzesRouter } from "./routes/quizzes.js";
@@ -17,6 +19,9 @@ import { requireAuth, requireRole } from "./utils/auth.js";
 import { ApiError } from "./utils/http.js";
 
 export const app = express();
+
+// Tunnel HTTPS chạy cùng máy nên chỉ tin X-Forwarded-For từ localhost, để req.ip là địa chỉ thật của người dùng.
+app.set("trust proxy", "loopback");
 
 app.use(cors({ origin: config.frontendOrigins }));
 app.use(express.json({ limit: "1mb" }));
@@ -38,6 +43,8 @@ app.use("/api/v1/notes", learner, notesRouter, noteToolsRouter);
 app.use("/api/v1/review", learner, reviewRouter);
 app.use("/api/v1/quizzes", learner, quizzesRouter);
 app.use("/api/v1/stats", learner, statsRouter);
+app.use("/api/v1/exams", learner, examsRouter);
+app.use("/api/v1/jobs", learner, jobsRouter);
 // Admin: thêm trang thống kê toàn trang và quản lý tài khoản.
 app.use("/api/v1/admin", requireAuth, requireRole("admin"), adminRouter);
 
@@ -60,12 +67,25 @@ app.use(
     if (error instanceof multer.MulterError) {
       const isImage = error.field === "file" && _req.path.startsWith("/api/v1/files");
       const maxMb = isImage ? IMAGE_MAX_MB : config.pdfMaxMb;
-      const message = error.code === "LIMIT_FILE_SIZE" ? `File ${isImage ? "ảnh" : "PDF"} tối đa ${maxMb} MB.` : "File tải lên không hợp lệ.";
+      const message = error.code === "LIMIT_FILE_SIZE" ? `File ${isImage ? "ảnh" : "tài liệu"} tối đa ${maxMb} MB.` : "File tải lên không hợp lệ.";
       res.status(400).json({ error: { code: "VALIDATION_ERROR", message, details: { file: message } } });
       return;
     }
     if (error instanceof SyntaxError) {
       res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "JSON không hợp lệ.", details: null } });
+      return;
+    }
+    // Lỗi do request sai (body quá lớn, URL sai mã hóa...) Express đã gắn sẵn status 4xx.
+    const status = (error as { status?: unknown } | null)?.status;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      const tooLarge = status === 413;
+      res.status(status).json({
+        error: {
+          code: tooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST",
+          message: tooLarge ? "Dữ liệu gửi lên quá lớn (tối đa 1 MB)." : "Yêu cầu không hợp lệ.",
+          details: null,
+        },
+      });
       return;
     }
     console.error("API request failed:", error);

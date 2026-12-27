@@ -20,7 +20,7 @@ for (const group of GROUPS) {
 
 export function accentInsensitiveRegex(keyword: string): RegExp {
   let pattern = "";
-  for (const char of keyword.normalize("NFC").trim()) {
+  for (const char of keyword.normalize("NFC").trim().replace(/\s+/g, " ")) {
     const group = groupOf.get(char);
     pattern += group ? `[${group}]` : char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }

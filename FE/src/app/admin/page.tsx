@@ -68,7 +68,7 @@ export default function AdminStatsPage() {
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Tài khoản" value={totals.users} hint={`${totals.learners} người học · ${totals.admins} quản trị`} />
         <StatCard label="Hoạt động 7 ngày" value={totals.activeUsers7d} hint={`${totals.lockedUsers} tài khoản bị khóa`} />
-        <StatCard label="Ghi chú" value={totals.notes} hint={`${totals.pdfNotes} từ PDF · ${totals.sharedNotes} đang chia sẻ`} />
+        <StatCard label="Ghi chú" value={totals.notes} hint={`${totals.pdfNotes} từ tài liệu · ${totals.sharedNotes} đang chia sẻ`} />
         <StatCard label="Đã tóm tắt AI" value={totals.notesWithSummary} hint={`${totals.subjects} môn học`} />
         <StatCard label="Quiz đã tạo" value={totals.quizzes} hint={`${totals.questions} câu hỏi`} />
         <StatCard label="Lượt làm quiz" value={totals.attempts} />

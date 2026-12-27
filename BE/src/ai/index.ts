@@ -80,32 +80,15 @@ const keyPointsSchema = {
   required: ["title", "points"],
 };
 
-async function callOllama(
-  system: string,
-  content: string,
-  format: object,
-  numCtx?: number,
-  timeoutMs = 120_000,
-): Promise<unknown> {
+/** Gửi một request tới Ollama, đổi lỗi mạng / quá giờ / HTTP thành AiError. */
+async function ollamaPost(path: string, model: string, body: object, timeoutMs: number): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(new URL("/api/chat", config.ollamaBaseUrl), {
+    response = await fetch(new URL(path, config.ollamaBaseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify({
-        model: config.ollamaModel,
-        stream: false,
-        // Tắt chế độ "thinking" của model như qwen3.x: nhanh hơn và JSON ổn định hơn.
-        think: false,
-        format,
-        // num_ctx lớn hơn khi đọc PDF dài, để model không bị cắt mất nội dung.
-        options: { temperature: 0.4, ...(numCtx && { num_ctx: numCtx }) },
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content },
-        ],
-      }),
+      body: JSON.stringify({ model, ...body }),
     });
   } catch (error) {
     if (error instanceof Error && error.name === "TimeoutError") {
@@ -114,9 +97,36 @@ async function callOllama(
     throw new AiError("AI_UNAVAILABLE", "Không kết nối được Ollama local.");
   }
   if (!response.ok) {
-    throw new AiError("AI_UNAVAILABLE", `Ollama trả về HTTP ${response.status}. Kiểm tra model đã tải chưa.`);
+    throw new AiError("AI_UNAVAILABLE", `Ollama trả về HTTP ${response.status}. Kiểm tra model ${model} đã tải chưa.`);
   }
-  const body = (await response.json()) as { message?: { content?: string } };
+  return response.json();
+}
+
+async function callOllama(
+  system: string,
+  content: string,
+  format: object,
+  numCtx?: number,
+  timeoutMs = 120_000,
+  images?: string[],
+): Promise<unknown> {
+  const body = (await ollamaPost(
+    "/api/chat",
+    config.ollamaModel,
+    {
+      stream: false,
+      // Tắt chế độ "thinking" của model như qwen3.x: nhanh hơn và JSON ổn định hơn.
+      think: false,
+      format,
+      // num_ctx lớn hơn khi đọc PDF dài, để model không bị cắt mất nội dung.
+      options: { temperature: 0.4, ...(numCtx && { num_ctx: numCtx }) },
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content, ...(images && { images }) },
+      ],
+    },
+    timeoutMs,
+  )) as { message?: { content?: string } };
   try {
     return JSON.parse(body.message?.content ?? "");
   } catch {
@@ -294,7 +304,7 @@ export async function extractKeyPoints(text: string) {
   const result = await withRetry(
     () =>
       callOllama(
-        "Bạn là trợ lý học tập. Đọc tài liệu được trích từ file PDF và rút ra kiến thức quan trọng. " +
+        "Bạn là trợ lý học tập. Đọc tài liệu sau và rút ra kiến thức quan trọng. " +
           "Chỉ dùng nội dung tài liệu, không thêm kiến thức ngoài. " +
           "Trả về JSON {\"title\": \"...\", \"points\": [...]}: title là tiêu đề ngắn cho tài liệu, " +
           "points gồm 5 đến 12 ý chính, mỗi ý 1-2 câu đầy đủ, rõ ràng, theo thứ tự trong tài liệu. " +
@@ -327,7 +337,7 @@ export async function extractPartPoints(text: string, part: number, totalParts: 
   return withRetry(
     () =>
       callOllama(
-        `Bạn là trợ lý học tập. Đây là phần ${part}/${totalParts} của một tài liệu dài trích từ file PDF. ` +
+        `Bạn là trợ lý học tập. Đây là phần ${part}/${totalParts} của một tài liệu dài. ` +
           "Chỉ dùng nội dung phần này, không thêm kiến thức ngoài. " +
           "Trả về JSON {\"points\": [...]} gồm 3 đến 6 ý chính quan trọng nhất, mỗi ý 1-2 câu đầy đủ. " +
           languageRule(text),
@@ -472,4 +482,80 @@ export async function answerQuestion(content: string, question: string) {
     validateAnswer,
   );
   return { ...result, model: config.ollamaModel };
+}
+
+/* ---------- Hỏi đáp trên cả môn học ---------- */
+
+const EMBED_BATCH = 32;
+
+/** Đổi các đoạn chữ thành vector ngữ nghĩa bằng model embedding trên máy. */
+export async function embed(texts: string[]): Promise<number[][]> {
+  const vectors: number[][] = [];
+  for (let i = 0; i < texts.length; i += EMBED_BATCH) {
+    const input = texts.slice(i, i + EMBED_BATCH);
+    const body = (await ollamaPost("/api/embed", config.ollamaEmbedModel, { input }, QUIZ_TIMEOUT_MS)) as { embeddings?: number[][] };
+    if (body.embeddings?.length !== input.length) throw new AiError("AI_INVALID_OUTPUT", "Model embedding trả về sai số lượng vector.");
+    vectors.push(...body.embeddings);
+  }
+  return vectors;
+}
+
+const subjectAnswerSchema = {
+  type: "object",
+  properties: { ...answerSchema.properties, notes: { type: "array", items: { type: "integer" } } },
+  required: ["answer", "found", "notes"],
+};
+
+/** Trả lời dựa trên các đoạn lấy từ nhiều ghi chú; `notes` là số thứ tự các ghi chú AI đã dùng. */
+export async function answerFromNotes(notes: { title: string; text: string }[], question: string) {
+  const content = notes.map((n, i) => `[GHI CHÚ ${i + 1}: ${n.title}]\n${n.text}`).join("\n\n");
+  const result = await withRetry(
+    () =>
+      callOllama(
+        "Bạn là trợ lý học tập. Trả lời câu hỏi của người học CHỈ dựa vào các đoạn trích từ nhiều ghi chú được đánh số, " +
+          "không dùng kiến thức ngoài. Trả về JSON {\"answer\": \"...\", \"found\": true/false, \"notes\": [số]}. " +
+          "answer rõ ràng, tối đa 8 câu. notes là số thứ tự các ghi chú có thông tin bạn đã dùng. " +
+          "Nếu các đoạn không có thông tin để trả lời thì found = false, notes = [] và answer nói rằng các ghi chú không đề cập nội dung này. " +
+          languageRule(question + "\n" + content),
+        `${content}\n\nCÂU HỎI: ${question}`,
+        subjectAnswerSchema,
+        NOTE_CTX,
+      ),
+    (raw) => {
+      const answer = validateAnswer(raw);
+      if (!answer) return null;
+      const used = (raw as { notes?: unknown }).notes;
+      return { ...answer, notes: Array.isArray(used) ? notes.map((_, i) => i).filter((i) => used.includes(i + 1)) : [] };
+    },
+  );
+  return { ...result, model: config.ollamaModel };
+}
+
+/* ---------- Đọc chữ trong ảnh (PDF scan) ---------- */
+
+/** Model đang dùng có đọc được ảnh không. */
+export async function canReadImages() {
+  const info = (await ollamaPost("/api/show", config.ollamaModel, {}, 30_000)) as { capabilities?: string[] };
+  return info.capabilities?.includes("vision") ?? false;
+}
+
+/** Chép lại chữ trong ảnh một trang tài liệu (base64). Trang không có chữ thì trả chuỗi rỗng. */
+export async function readImageText(imageBase64: string) {
+  const result = await withRetry(
+    () =>
+      callOllama(
+        "Bạn là công cụ OCR. Chép lại nguyên văn toàn bộ chữ trong ảnh, giữ xuống dòng, không dịch, không thêm nhận xét. " +
+          "Ảnh không có chữ thì text là chuỗi rỗng. Trả về JSON {\"text\": \"...\"}.",
+        "Chép lại chữ trong trang tài liệu này.",
+        { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+        NOTE_CTX,
+        PDF_TIMEOUT_MS,
+        [imageBase64],
+      ),
+    (raw) => {
+      const text = (raw as { text?: unknown } | null)?.text;
+      return typeof text === "string" ? { text: text.trim() } : null;
+    },
+  );
+  return result.text;
 }

@@ -2,7 +2,8 @@ import { Router } from "express";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
-import { findMistakes } from "./review.js";
+import { findDueCards, findMistakes } from "./review.js";
+import { DAY, dayKey } from "../utils/schedule.js";
 
 /** Thống kê cá nhân cho trang Tổng quan: số ghi chú, quiz, lần làm và điểm trung bình theo môn. */
 export const statsRouter = Router();
@@ -11,18 +12,20 @@ const percent = (score: number, total: number) => (total ? Math.round((score / t
 
 statsRouter.get("/", async (req, res) => {
   const me = req.user!._id;
-  const [subjects, notes, quizzes] = await Promise.all([
+  const [subjects, notes, allQuizzes] = await Promise.all([
     Subject.find({ owner: me }).sort({ name: 1 }).lean(),
     Note.find({ owner: me }, { title: 1, subject: 1, aiSummary: 1 }).lean(),
     Quiz.find({ owner: me }, { note: 1, attempts: 1 }).lean(),
   ]);
   // Quiz làm trên ghi chú được chia sẻ: lấy thêm tiêu đề ghi chú đó.
   const sharedNotes = await Note.find(
-    { _id: { $in: quizzes.map((q) => q.note) }, owner: { $ne: me } },
+    { _id: { $in: allQuizzes.map((q) => q.note) }, owner: { $ne: me } },
     { title: 1, subject: 1, aiSummary: 1 },
   ).lean();
 
   const noteById = new Map([...notes, ...sharedNotes].map((n) => [String(n._id), n]));
+  // Quiz của ghi chú trong thùng rác tạm thời không tính.
+  const quizzes = allQuizzes.filter((q) => noteById.has(String(q.note)));
   const bySubject = new Map(
     subjects.map((s) => [
       String(s._id),
@@ -37,9 +40,12 @@ statsRouter.get("/", async (req, res) => {
   let score = 0;
   let total = 0;
   const attempts: { quizId: string; noteId: string; noteTitle: string; score: number; total: number; submittedAt: Date }[] = [];
+  // Điểm theo từng ngày và môn trong 12 tuần gần nhất, để vẽ biểu đồ tiến bộ.
+  const since = Date.now() - 12 * 7 * DAY;
+  const daily = new Map<string, { date: string; subjectId: string | null; score: number; total: number }>();
   for (const quiz of quizzes) {
-    const note = noteById.get(String(quiz.note));
-    const row = note ? bySubject.get(String(note.subject)) : undefined;
+    const note = noteById.get(String(quiz.note))!;
+    const row = bySubject.get(String(note.subject));
     if (row) row.quizzes++;
     for (const a of quiz.attempts) {
       score += a.score ?? 0;
@@ -49,10 +55,18 @@ statsRouter.get("/", async (req, res) => {
         row.score += a.score ?? 0;
         row.total += a.total ?? 0;
       }
+      if (a.submittedAt.getTime() >= since) {
+        const date = dayKey(a.submittedAt);
+        const subjectId = row?.subjectId ?? null;
+        const day = daily.get(`${date} ${subjectId}`) ?? { date, subjectId, score: 0, total: 0 };
+        day.score += a.score ?? 0;
+        day.total += a.total ?? 0;
+        daily.set(`${date} ${subjectId}`, day);
+      }
       attempts.push({
         quizId: String(quiz._id),
         noteId: String(quiz.note),
-        noteTitle: note?.title ?? "(ghi chú đã xóa)",
+        noteTitle: note.title,
         score: a.score ?? 0,
         total: a.total ?? 0,
         submittedAt: a.submittedAt,
@@ -72,9 +86,12 @@ statsRouter.get("/", async (req, res) => {
         averageScore: percent(score, total),
         // Số câu đang sai cần ôn lại (trang "Ôn câu sai").
         mistakes: (await findMistakes(me)).length,
+        // Số thẻ ghi nhớ tới ngày ôn (trang "Ôn thẻ").
+        dueCards: (await findDueCards(me)).length,
       },
       bySubject: [...bySubject.values()].map(({ score, total, ...row }) => ({ ...row, averageScore: percent(score, total) })),
       recentAttempts: attempts.slice(0, 5),
+      progress: [...daily.values()].sort((a, b) => a.date.localeCompare(b.date)),
     },
   });
 });

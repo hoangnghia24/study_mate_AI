@@ -1,0 +1,26 @@
+import { model, Schema } from "mongoose";
+
+/** Bài thi thử: trộn câu từ các quiz đã có. Câu hỏi được chép lại nên sửa/xóa quiz gốc không ảnh hưởng bài thi. */
+const examSchema = new Schema({
+  owner: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  questions: [
+    {
+      noteTitle: String,
+      question: String,
+      options: [{ _id: false, key: String, text: String }],
+      correctKey: String,
+      explanation: String,
+      // null nếu người học bỏ trống.
+      selectedKey: { type: String, default: null },
+    },
+  ],
+  minutes: { type: Number, required: true },
+  startedAt: { type: Date, default: Date.now },
+  endsAt: { type: Date, required: true },
+  submittedAt: { type: Date, default: null },
+  // Nộp sau khi hết giờ (ví dụ đóng trình duyệt rồi mở lại).
+  late: { type: Boolean, default: false },
+  score: { type: Number, default: null },
+});
+
+export const Exam = model("Exam", examSchema);

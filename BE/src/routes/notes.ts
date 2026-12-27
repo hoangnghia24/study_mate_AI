@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { Types } from "mongoose";
+import { isValidObjectId, type Types } from "mongoose";
 import multer from "multer";
 import { open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,22 +7,25 @@ import { generateQuiz, QUIZ_BATCH, QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS, summa
 import { getQuizJob, startQuizJob } from "../quiz/quizJob.js";
 import { config } from "../config.js";
 import { Note } from "../models/Note.js";
-import { FlashcardDeck } from "../models/FlashcardDeck.js";
-import { NoteQuestion } from "../models/NoteQuestion.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
-import { getImportJob, startImportJob } from "../pdf/importJob.js";
-import { cleanNoteHtml, isHtml, NOTE_HTML_MAX, NOTE_TEXT_MAX, noteText } from "../utils/noteContent.js";
+import { type DocKind, getImportJob, startImportJob } from "../pdf/importJob.js";
+import { cleanNoteHtml, isHtml, NOTE_HTML_MAX, NOTE_TEXT_MAX, noteText, visibleText } from "../utils/noteContent.js";
+import { assertNoteStillExists } from "../utils/noteGuards.js";
 import { accentInsensitiveRegex } from "../utils/search.js";
+import { purgeNotes, TRASH_DAYS } from "../utils/trash.js";
 import { aiRateLimit } from "../utils/rateLimit.js";
-import { ApiError, assertObjectId, notFound, toJson, validationError } from "../utils/http.js";
+import { ApiError, assertObjectId, jobNotFound, notFound, toJson, validationError } from "../utils/http.js";
 import { publicQuiz } from "./quizzes.js";
 
 export const notesRouter = Router();
 
 type NoteDoc = InstanceType<typeof Note>;
 type Id = Types.ObjectId | string;
+
+/** Chia sẻ, tóm tắt không phải là sửa nội dung: giữ updatedAt để người đang sửa ghi chú không bị báo xung đột nhầm. */
+const KEEP_UPDATED_AT = { timestamps: false };
 
 /** Id của một tham chiếu dù đã populate hay chưa. */
 const refId = (value: unknown) => String((value as { _id?: unknown })?._id ?? value);
@@ -41,9 +44,10 @@ type Ref = { _id: unknown; name?: string; email?: string; color?: string } | nul
  * owner {id,name}, isOwner; sharedWith chỉ trả cho chủ ghi chú.
  */
 function noteJson(note: { toObject: () => Record<string, unknown> }, userId: string) {
-  const { subject, owner, sharedWith, ...rest } = toJson(note) as Record<string, unknown> & {
+  const { subject, owner, sharedWith, contentText, ...rest } = toJson(note) as Record<string, unknown> & {
     subject: Ref; owner: Ref; sharedWith: Ref[];
   };
+  void contentText; // chỉ dùng để tìm kiếm trong DB
   const ownerId = String(owner?._id ?? owner);
   const isOwner = ownerId === userId;
   return {
@@ -64,7 +68,7 @@ async function readNoteBody(body: unknown, userId: Id) {
   }
   // Nội dung là HTML từ trình soạn thảo (đã lọc thẻ nguy hiểm) hoặc chữ thường (ghi chú cũ, API).
   const html = typeof content === "string" && isHtml(content) ? cleanNoteHtml(content) : content;
-  const text = typeof html === "string" ? noteText(html) : "";
+  const text = typeof html === "string" ? visibleText(html) : "";
   const hasImage = typeof html === "string" && /<img\s/i.test(html);
   if (typeof html !== "string" || (!text.trim() && !hasImage) || text.length > NOTE_TEXT_MAX) {
     errors.content = "Nội dung bắt buộc, 1–20.000 ký tự.";
@@ -105,25 +109,30 @@ export function assertLongEnough(note: NoteDoc) {
   }
 }
 
-/** scope=mine (mặc định): ghi chú của tôi; scope=shared: ghi chú người khác chia sẻ cho tôi. */
+/** scope=mine (mặc định): ghi chú của tôi; scope=shared: ghi chú người khác chia sẻ cho tôi; scope=trash: thùng rác của tôi. */
 notesRouter.get("/", async (req, res) => {
   const { subjectId, q, scope } = req.query;
   const me = req.user!._id;
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
 
+  const inTrash = scope === "trash";
   const filter: Record<string, unknown> = scope === "shared" ? { sharedWith: me } : { owner: me };
-  if (typeof subjectId === "string" && subjectId) filter.subject = subjectId;
+  if (inTrash) filter.deletedAt = { $ne: null };
+  if (typeof subjectId === "string" && subjectId) {
+    if (!isValidObjectId(subjectId)) throw validationError({ subjectId: "Môn học không tồn tại." });
+    filter.subject = subjectId;
+  }
   if (typeof q === "string" && q.trim()) {
     const pattern = accentInsensitiveRegex(q);
-    filter.$or = [{ title: pattern }, { content: pattern }];
+    filter.$or = [{ title: pattern }, { contentText: pattern }];
   }
 
   const [notes, total] = await Promise.all([
-    Note.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit).populate(POPULATE),
-    Note.countDocuments(filter),
+    Note.find(filter).setOptions({ withDeleted: inTrash }).sort(inTrash ? { deletedAt: -1 } : { updatedAt: -1 }).skip((page - 1) * limit).limit(limit).populate(POPULATE),
+    Note.countDocuments(filter).setOptions({ withDeleted: inTrash }),
   ]);
-  res.json({ data: notes.map((n) => noteJson(n, String(me))), meta: { page, limit, total } });
+  res.json({ data: notes.map((n) => noteJson(n, String(me))), meta: { page, limit, total, ...(inTrash && { trashDays: TRASH_DAYS }) } });
 });
 
 notesRouter.post("/", async (req, res) => {
@@ -139,20 +148,23 @@ const pdfUpload = multer({
   limits: { fileSize: config.pdfMaxMb * 1024 * 1024, files: 1 },
 });
 
-/** Kiểm tra 5 byte đầu là "%PDF-" thay vì chỉ tin đuôi file. */
-async function isPdfFile(path: string) {
+/** Nhận loại file theo các byte đầu thay vì chỉ tin đuôi file: PDF có "%PDF-", Word/PowerPoint là file ZIP ("PK"). */
+async function detectKind(path: string, fileName: string): Promise<DocKind | null> {
   const handle = await open(path, "r");
   try {
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(1024), 0, 1024, 0);
-    return buffer.subarray(0, bytesRead).includes("%PDF-");
+    const head = buffer.subarray(0, bytesRead);
+    if (head.includes("%PDF-")) return "pdf";
+    const extension = /\.(docx|pptx)$/i.exec(fileName)?.[1].toLowerCase();
+    return extension && head.subarray(0, 4).equals(Buffer.from("PK\x03\x04", "latin1")) ? (extension as DocKind) : null;
   } finally {
     await handle.close();
   }
 }
 
 /**
- * Tạo ghi chú từ PDF (kể cả file rất nặng): nhận file rồi xử lý nền.
- * multipart/form-data: file (PDF), subjectId, title (tùy chọn), mode (tùy chọn).
+ * Tạo ghi chú từ PDF (kể cả file rất nặng, file scan), Word, PowerPoint: nhận file rồi xử lý nền.
+ * multipart/form-data: file (.pdf, .docx, .pptx), subjectId, title (tùy chọn), mode (tùy chọn).
  * mode=extract (khi sửa ghi chú): không cần subjectId, job trả `content` thay vì tạo ghi chú mới.
  * Trả 202 kèm job; frontend hỏi GET /notes/import-pdf/:jobId để biết tiến độ và noteId/content.
  */
@@ -161,10 +173,12 @@ notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (re
   // mode=extract: dùng khi sửa ghi chú, chỉ trả nội dung ý chính để chèn thêm, không tạo ghi chú mới.
   const extractOnly = mode === "extract";
   const file = req.file;
+  const fileName = file ? Buffer.from(file.originalname, "latin1").toString("utf8") : "";
   try {
     const errors: Record<string, string> = {};
-    if (!file) errors.file = "Hãy chọn một file PDF.";
-    else if (!(await isPdfFile(file.path))) errors.file = "Chỉ hỗ trợ file PDF.";
+    const kind = file ? await detectKind(file.path, fileName) : null;
+    if (!file) errors.file = "Hãy chọn một file PDF, Word hoặc PowerPoint.";
+    else if (!kind) errors.file = "Chỉ hỗ trợ file PDF, Word (.docx) và PowerPoint (.pptx).";
     if (!extractOnly && (typeof subjectId !== "string" || !(await subjectExists(subjectId, req.user!._id)))) {
       errors.subjectId = "Môn học không tồn tại.";
     }
@@ -172,8 +186,9 @@ notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (re
 
     const job = startImportJob({
       ownerId: String(req.user!._id),
+      kind: kind!,
       filePath: file!.path,
-      fileName: Buffer.from(file!.originalname, "latin1").toString("utf8"),
+      fileName,
       subjectId: extractOnly ? undefined : (subjectId as string),
       title: typeof title === "string" ? title.trim() : undefined,
     });
@@ -186,7 +201,7 @@ notesRouter.post("/import-pdf", aiRateLimit, pdfUpload.single("file"), async (re
 
 notesRouter.get("/import-pdf/:jobId", (req, res) => {
   const job = getImportJob(String(req.params.jobId), String(req.user!._id));
-  if (!job) throw notFound("import job");
+  if (!job) throw jobNotFound();
   res.json({ data: job });
 });
 
@@ -195,23 +210,51 @@ notesRouter.get("/:id", async (req, res) => {
   res.json({ data: noteJson(await findReadableNote(String(req.params.id), me), String(me)) });
 });
 
+/** Body có `updatedAt` (lúc mở ghi chú để sửa) thì báo 409 nếu ghi chú đã được lưu ở nơi khác sau thời điểm đó. */
 notesRouter.put("/:id", async (req, res) => {
   const me = req.user!._id;
   const note = await findOwnNote(String(req.params.id), me);
+  const openedAt = req.body?.updatedAt;
+  if (openedAt !== undefined && openedAt !== note.updatedAt.toISOString()) {
+    throw new ApiError(409, "NOTE_CONFLICT", "Ghi chú đã được sửa ở tab hoặc thiết bị khác sau khi bạn mở.");
+  }
   note.set(await readNoteBody(req.body, me));
   await note.save();
   await note.populate(POPULATE);
   res.json({ data: noteJson(note, String(me)) });
 });
 
+/* ---------- Thùng rác ---------- */
+
+/** Dọn sạch thùng rác của tôi. */
+notesRouter.delete("/trash", async (req, res) => {
+  await purgeNotes({ owner: req.user!._id, deletedAt: { $ne: null } });
+  res.status(204).end();
+});
+
+/** Xóa hẳn một ghi chú đang ở thùng rác (kèm quiz, thẻ, hỏi đáp, ảnh). */
+notesRouter.delete("/trash/:id", async (req, res) => {
+  const id = String(req.params.id);
+  assertObjectId(id, "note");
+  if (!(await purgeNotes({ _id: id, owner: req.user!._id, deletedAt: { $ne: null } }))) throw notFound("note");
+  res.status(204).end();
+});
+
+/** Khôi phục ghi chú cùng quiz, thẻ, hỏi đáp và danh sách chia sẻ như trước khi xóa. */
+notesRouter.post("/trash/:id/restore", async (req, res) => {
+  const me = req.user!._id;
+  const id = String(req.params.id);
+  assertObjectId(id, "note");
+  const result = await Note.updateOne({ _id: id, owner: me, deletedAt: { $ne: null } }, { deletedAt: null }, KEEP_UPDATED_AT)
+    .setOptions({ withDeleted: true });
+  if (!result.matchedCount) throw notFound("note");
+  res.json({ data: noteJson(await findReadableNote(id, me), String(me)) });
+});
+
+/** Xóa = bỏ vào thùng rác, sau TRASH_DAYS ngày mới bị xóa hẳn. */
 notesRouter.delete("/:id", async (req, res) => {
   const note = await findOwnNote(String(req.params.id), req.user!._id);
-  await Promise.all([
-    Quiz.deleteMany({ note: note._id }),
-    FlashcardDeck.deleteMany({ note: note._id }),
-    NoteQuestion.deleteMany({ note: note._id }),
-  ]);
-  await note.deleteOne();
+  await Note.updateOne({ _id: note._id }, { deletedAt: new Date() }, KEEP_UPDATED_AT);
   res.status(204).end();
 });
 
@@ -223,7 +266,7 @@ notesRouter.post("/:id/share", async (req, res) => {
   const target = email ? await User.findOne({ email }) : null;
   if (!target) throw validationError({ email: "Không tìm thấy tài khoản với email này." });
   if (String(target._id) === String(me)) throw validationError({ email: "Không thể chia sẻ cho chính bạn." });
-  await Note.updateOne({ _id: note._id }, { $addToSet: { sharedWith: target._id } });
+  await Note.updateOne({ _id: note._id }, { $addToSet: { sharedWith: target._id } }, KEEP_UPDATED_AT);
   res.json({ data: noteJson(await findReadableNote(String(note._id), me), String(me)) });
 });
 
@@ -236,7 +279,7 @@ notesRouter.delete("/:id/share/:userId", async (req, res) => {
     throw new ApiError(403, "FORBIDDEN", "Chỉ chủ ghi chú mới được thực hiện thao tác này.");
   }
   assertObjectId(userId, "user");
-  await Note.updateOne({ _id: note._id }, { $pull: { sharedWith: userId } });
+  await Note.updateOne({ _id: note._id }, { $pull: { sharedWith: userId } }, KEEP_UPDATED_AT);
   res.status(204).end();
 });
 
@@ -245,15 +288,15 @@ notesRouter.post("/:id/summary", aiRateLimit, async (req, res) => {
   assertLongEnough(note);
   const { points, model } = await summarizeNote(noteText(note.content));
   const aiSummary = { points, model, generatedAt: new Date() };
-  note.set({ aiSummary });
-  await note.save();
+  await assertNoteStillExists(note._id);
+  await Note.updateOne({ _id: note._id }, { aiSummary }, KEEP_UPDATED_AT);
   res.json({ data: aiSummary });
 });
 
 /** Tiến độ tạo quiz lớn (chỉ người tạo xem được). */
 notesRouter.get("/quiz-jobs/:jobId", async (req, res) => {
   const job = getQuizJob(String(req.params.jobId), String(req.user!._id));
-  if (!job) throw notFound("quiz job");
+  if (!job) throw jobNotFound();
   res.json({ data: job });
 });
 
@@ -268,11 +311,12 @@ notesRouter.post("/:id/quizzes", aiRateLimit, async (req, res) => {
   assertLongEnough(note);
   // Quiz lớn mất vài phút: chạy nền, trả 202 kèm job để frontend hỏi tiến độ (giống nhập PDF).
   if (count > QUIZ_BATCH) {
-    const job = startQuizJob({ ownerId: String(req.user!._id), noteId: String(note._id), content: noteText(note.content), count });
+    const job = startQuizJob({ ownerId: String(req.user!._id), noteId: String(note._id), noteTitle: note.title, content: noteText(note.content), count });
     res.status(202).json({ data: job });
     return;
   }
   const { questions, model } = await generateQuiz(noteText(note.content), count);
+  await assertNoteStillExists(note._id);
   const quiz = await Quiz.create({ note: note._id, owner: req.user!._id, questions, model });
   res.status(201).json({ data: publicQuiz(quiz) });
 });

@@ -1,11 +1,14 @@
 import { Router } from "express";
+import type { Types } from "mongoose";
 import { answerQuestion, FLASHCARD_COUNT, generateFlashcards } from "../ai/index.js";
 import { FlashcardDeck } from "../models/FlashcardDeck.js";
 import { NoteQuestion } from "../models/NoteQuestion.js";
 import { aiRateLimit } from "../utils/rateLimit.js";
-import { assertObjectId, notFound, toJson, validationError } from "../utils/http.js";
+import { ApiError, assertObjectId, notFound, toJson, validationError } from "../utils/http.js";
 import { assertLongEnough, findReadableNote } from "./notes.js";
 import { noteText } from "../utils/noteContent.js";
+import { assertNoteStillExists } from "../utils/noteGuards.js";
+import { isDue, review } from "../utils/schedule.js";
 
 /**
  * Công cụ học trên một ghi chú (chủ ghi chú và người được chia sẻ đều dùng được, dữ liệu riêng từng người):
@@ -21,7 +24,7 @@ const deckJson = (deck: DeckDoc) => ({
   model: deck.model,
   createdAt: deck.createdAt,
   updatedAt: deck.updatedAt,
-  cards: deck.cards.map((c) => ({ id: String(c._id), front: c.front, back: c.back, known: c.known })),
+  cards: deck.cards.map((c) => ({ id: String(c._id), front: c.front, back: c.back, known: c.known, dueAt: c.dueAt, due: isDue(c) })),
 });
 
 /* ---------- Thẻ ghi nhớ ---------- */
@@ -43,6 +46,7 @@ noteToolsRouter.post("/:id/flashcards", aiRateLimit, async (req, res) => {
   const note = await findReadableNote(String(req.params.id), me);
   assertLongEnough(note);
   const { cards, model } = await generateFlashcards(noteText(note.content), count);
+  await assertNoteStillExists(note._id);
   const deck = await FlashcardDeck.findOneAndUpdate(
     { note: note._id, owner: me },
     { cards, model },
@@ -51,26 +55,61 @@ noteToolsRouter.post("/:id/flashcards", aiRateLimit, async (req, res) => {
   res.status(201).json({ data: deckJson(deck) });
 });
 
-/** Đánh dấu một thẻ đã nhớ / chưa nhớ: body {known: boolean}. */
+const CARD_MAX = 100;
+
+function readCardBody(body: unknown) {
+  const { front, back } = (body ?? {}) as Record<string, unknown>;
+  const errors: Record<string, string> = {};
+  if (typeof front !== "string" || !front.trim() || front.trim().length > 300) errors.front = "Mặt trước bắt buộc, tối đa 300 ký tự.";
+  if (typeof back !== "string" || !back.trim() || back.trim().length > 600) errors.back = "Mặt sau bắt buộc, tối đa 600 ký tự.";
+  if (Object.keys(errors).length) throw validationError(errors);
+  return { front: (front as string).trim(), back: (back as string).trim() };
+}
+
+async function findDeck(noteId: string, owner: Types.ObjectId) {
+  assertObjectId(noteId, "note");
+  const deck = await FlashcardDeck.findOne({ note: noteId, owner });
+  if (!deck) throw notFound("flashcard deck");
+  return deck;
+}
+
+/** Tự thêm một thẻ vào bộ: body {front, back}. */
+noteToolsRouter.post("/:id/flashcards/cards", async (req, res) => {
+  const deck = await findDeck(String(req.params.id), req.user!._id);
+  if (deck.cards.length >= CARD_MAX) throw new ApiError(409, "DECK_FULL", `Mỗi bộ có tối đa ${CARD_MAX} thẻ.`);
+  deck.cards.push(readCardBody(req.body));
+  await deck.save();
+  res.status(201).json({ data: deckJson(deck) });
+});
+
+/** Đánh dấu đã nhớ / chưa nhớ ({known}, tự xếp lịch ôn kế tiếp) hoặc sửa nội dung thẻ ({front, back}). */
 noteToolsRouter.patch("/:id/flashcards/cards/:cardId", async (req, res) => {
+  const deck = await findDeck(String(req.params.id), req.user!._id);
+  const card = deck.cards.id(String(req.params.cardId));
+  if (!card) throw notFound("flashcard");
   const known = req.body?.known;
-  if (typeof known !== "boolean") throw validationError({ known: "known phải là true hoặc false." });
-  const me = req.user!._id;
-  assertObjectId(String(req.params.id), "note");
-  const deck = await FlashcardDeck.findOne({ note: req.params.id, owner: me });
-  const card = deck?.cards.id(String(req.params.cardId));
-  if (!deck || !card) throw notFound("flashcard");
-  card.known = known;
+  if (req.body?.front !== undefined || req.body?.back !== undefined) card.set(readCardBody(req.body));
+  else if (typeof known === "boolean") card.set(review(card, known));
+  else throw validationError({ known: "known phải là true hoặc false." });
   await deck.save();
   res.json({ data: deckJson(deck) });
 });
 
+/** Xóa một thẻ sai. Xóa thẻ cuối cùng thì xóa luôn bộ thẻ (data = null). */
+noteToolsRouter.delete("/:id/flashcards/cards/:cardId", async (req, res) => {
+  const deck = await findDeck(String(req.params.id), req.user!._id);
+  const card = deck.cards.id(String(req.params.cardId));
+  if (!card) throw notFound("flashcard");
+  deck.cards.pull(card._id);
+  if (deck.cards.length) await deck.save();
+  else await deck.deleteOne();
+  res.json({ data: deck.cards.length ? deckJson(deck) : null });
+});
+
 /** Đặt lại toàn bộ thẻ về "chưa nhớ" để ôn lại từ đầu. */
 noteToolsRouter.post("/:id/flashcards/reset", async (req, res) => {
-  assertObjectId(String(req.params.id), "note");
-  const deck = await FlashcardDeck.findOne({ note: req.params.id, owner: req.user!._id });
-  if (!deck) throw notFound("flashcard deck");
-  deck.cards.forEach((c) => (c.known = false));
+  const deck = await findDeck(String(req.params.id), req.user!._id);
+  deck.cards.forEach((c) => c.set({ known: false, box: 0, dueAt: null }));
   await deck.save();
   res.json({ data: deckJson(deck) });
 });
@@ -96,6 +135,7 @@ noteToolsRouter.post("/:id/questions", aiRateLimit, async (req, res) => {
   const note = await findReadableNote(String(req.params.id), me);
   assertLongEnough(note);
   const { answer, found, model } = await answerQuestion(noteText(note.content), question);
+  await assertNoteStillExists(note._id);
   const item = await NoteQuestion.create({ note: note._id, owner: me, question, answer, found, model });
   res.status(201).json({ data: toJson(item) });
 });

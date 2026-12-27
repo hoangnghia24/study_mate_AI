@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useToast } from "@/components/ToastProvider";
 import { api, errorText, formatDateTime, Mistake, MistakeResult } from "@/lib/api";
 
 type Meta = { total: number; notes: { noteId: string; noteTitle: string; count: number }[] };
@@ -17,6 +18,7 @@ export default function ReviewPage() {
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [results, setResults] = useState<Record<string, MistakeResult>>({});
   const [error, setError] = useState("");
+  const toast = useToast();
 
   /** Tải danh sách (gọi lại sau khi đổi bộ lọc hoặc bấm "Làm mới"). */
   function load(filter: string) {
@@ -48,6 +50,21 @@ export default function ReviewPage() {
       setResults((r) => ({ ...r, [m.questionId]: res.data }));
     } catch (e) {
       setError(errorText(e));
+    }
+  }
+
+  async function flag(m: Mistake) {
+    try {
+      await api(`/quizzes/${m.quizId}/questions/${m.questionId}`, { method: "PATCH", body: { flagged: true } });
+      setMistakes((list) => list && list.filter((x) => x.questionId !== m.questionId));
+      setMeta((old) => ({
+        total: old.total - 1,
+        notes: old.notes.map((n) => (n.noteId === m.noteId ? { ...n, count: n.count - 1 } : n)).filter((n) => n.count > 0),
+      }));
+      setResults((r) => Object.fromEntries(Object.entries(r).filter(([id]) => id !== m.questionId)));
+      toast("Đã báo sai. Câu này không còn trong danh sách ôn, bạn sửa được ở trang Sửa quiz.");
+    } catch (e) {
+      toast(errorText(e), "error");
     }
   }
 
@@ -140,6 +157,7 @@ export default function ReviewPage() {
                         {result.isCorrect ? "✓ Chính xác! Câu này đã được đánh dấu đã thuộc." : `✗ Chưa đúng. Đáp án đúng: ${result.correctKey}`}
                       </p>
                       {result.explanation && <p className="mt-1 text-ink">{result.explanation}</p>}
+                      <button onClick={() => flag(m)} className="mt-2 text-muted underline hover:text-danger">⚑ Câu hỏi này sai</button>
                     </div>
                   ) : (
                     <div className="mt-3 flex items-center justify-between gap-2">

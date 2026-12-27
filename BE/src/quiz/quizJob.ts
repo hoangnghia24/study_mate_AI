@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { AiError, generateQuiz } from "../ai/index.js";
 import { Quiz } from "../models/Quiz.js";
 import { ApiError } from "../utils/http.js";
+import { assertNoteStillExists } from "../utils/noteGuards.js";
 
 /** Số job quiz chạy cùng lúc tối đa (GPU chỉ chạy lần lượt, nhiều job chỉ thêm chờ). */
 const MAX_RUNNING_JOBS = 3;
@@ -14,6 +15,9 @@ const KEEP_MS = 60 * 60 * 1000;
 
 export type QuizJob = {
   id: string;
+  noteId: string;
+  noteTitle: string;
+  createdAt: string;
   status: "running" | "done" | "failed";
   /** Mô tả bước đang làm, hiển thị cho người dùng. */
   message: string;
@@ -26,7 +30,7 @@ export type QuizJob = {
   error: { code: string; message: string } | null;
 };
 
-type QuizInput = { ownerId: string; noteId: string; content: string; count: number };
+type QuizInput = { ownerId: string; noteId: string; noteTitle: string; content: string; count: number };
 
 const jobs = new Map<string, QuizJob>();
 const jobOwners = new Map<string, string>();
@@ -36,12 +40,24 @@ export function getQuizJob(id: string, ownerId: string) {
   return jobOwners.get(id) === ownerId ? (jobs.get(id) ?? null) : null;
 }
 
+export const listQuizJobs = (ownerId: string) => [...jobs.values()].filter((job) => jobOwners.get(job.id) === ownerId);
+
+export function removeQuizJob(id: string, ownerId: string) {
+  if (jobOwners.get(id) === ownerId) {
+    jobs.delete(id);
+    jobOwners.delete(id);
+  }
+}
+
 export function startQuizJob(input: QuizInput): QuizJob {
   if (running >= MAX_RUNNING_JOBS) {
     throw new ApiError(429, "QUIZ_BUSY", "Máy chủ đang tạo nhiều quiz lớn, hãy thử lại sau ít phút.");
   }
   const job: QuizJob = {
     id: randomUUID(),
+    noteId: input.noteId,
+    noteTitle: input.noteTitle,
+    createdAt: new Date().toISOString(),
     status: "running",
     message: `AI đang tạo câu hỏi (0/${input.count})...`,
     progress: 0,
@@ -63,6 +79,7 @@ async function runJob(job: QuizJob, input: QuizInput) {
       job.progress = Math.round((95 * done) / input.count);
       job.message = `AI đang tạo câu hỏi (${done}/${input.count})...`;
     }, true);
+    await assertNoteStillExists(input.noteId);
     const quiz = await Quiz.create({ note: input.noteId, owner: input.ownerId, questions, model });
     const message =
       questions.length < input.count

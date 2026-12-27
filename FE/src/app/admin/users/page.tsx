@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Backdrop } from "@/components/Backdrop";
 import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/components/ToastProvider";
 import { AdminUser, api, errorText, formatDate, formatDateTime } from "@/lib/api";
@@ -12,6 +13,8 @@ export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
+  // Link đặt lại mật khẩu vừa tạo, để quản trị viên gửi cho người dùng.
+  const [reset, setReset] = useState<{ email: string; link: string } | null>(null);
 
   const load = useCallback(async (q: string) => {
     try {
@@ -34,6 +37,25 @@ export default function AdminUsersPage() {
       await load(search.trim());
     } catch (e) {
       toast(errorText(e), "error");
+    }
+  }
+
+  async function createResetLink(u: AdminUser) {
+    if (!confirm(`Tạo link đặt lại mật khẩu cho ${u.email}? Ai có link này đều đặt được mật khẩu mới, chỉ gửi cho đúng người.`)) return;
+    try {
+      setReset({ email: u.email, link: (await api<{ link: string }>(`/admin/users/${u.id}/reset-link`, { method: "POST" })).data.link });
+      await load(search.trim());
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(reset!.link);
+      toast("Đã sao chép link.");
+    } catch {
+      toast("Trình duyệt không cho sao chép, hãy bôi đen link và sao chép.", "error");
     }
   }
 
@@ -84,6 +106,7 @@ export default function AdminUsersPage() {
                     <td className="p-3">
                       <p className="font-medium">{u.name} {isMe && <span className="text-xs text-muted">(bạn)</span>}</p>
                       <p className="text-xs text-muted">{u.email}</p>
+                      {u.resetRequestedAt && <p className="mt-1 text-xs font-semibold text-warning">🔑 Xin đặt lại mật khẩu ({formatDateTime(u.resetRequestedAt)})</p>}
                     </td>
                     <td className="p-3">
                       <span className={`badge ${u.role === "admin" ? "bg-violet-soft text-violet" : "bg-primary-soft text-primary"}`}>
@@ -116,6 +139,7 @@ export default function AdminUsersPage() {
                           >
                             {u.role === "admin" ? "Bỏ quyền quản trị" : "Cấp quyền quản trị"}
                           </button>
+                          <button className="btn-outline px-2.5 py-1 text-xs" onClick={() => createResetLink(u)}>Link đặt lại mật khẩu</button>
                           <button className="btn-outline px-2.5 py-1 text-xs text-danger" onClick={() => remove(u)}>
                             Xóa
                           </button>
@@ -128,6 +152,19 @@ export default function AdminUsersPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {reset && (
+        <Backdrop onClose={() => setReset(null)}>
+          <div className="card w-full max-w-md p-6" role="dialog" aria-modal="true" aria-labelledby="reset-title">
+            <h2 id="reset-title" className="text-lg font-bold">Link đặt lại mật khẩu</h2>
+            <p className="mb-3 mt-1 text-sm text-muted wrap-anywhere">Gửi link này cho {reset.email}. Link dùng một lần, hết hạn sau 24 giờ và chỉ hiện ở đây một lần.</p>
+            <input className="input" readOnly value={reset.link} onFocus={(e) => e.target.select()} aria-label="Link đặt lại mật khẩu" />
+            <div className="mt-4 flex justify-end gap-2">
+              <button className="btn-outline" onClick={() => setReset(null)}>Đóng</button>
+              <button className="btn-primary" onClick={copyLink}>Sao chép</button>
+            </div>
+          </div>
+        </Backdrop>
       )}
     </div>
   );
