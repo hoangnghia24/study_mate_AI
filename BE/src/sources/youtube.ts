@@ -137,12 +137,18 @@ async function readTrack(track: Track): Promise<Caption[]> {
 export async function readYoutube(id: string): Promise<YoutubeVideo> {
   let title = "";
   let status: Player["playabilityStatus"];
+  let failure: unknown;
   const sources = [
     () => playerFromApi(id),
     async () => playerFromHtml(await requestText(`https://www.youtube.com/watch?v=${id}&hl=vi`)),
   ];
   for (const source of sources) {
-    const player = await source();
+    let player: Player | null = null;
+    try {
+      player = await source();
+    } catch (error) {
+      failure = error; // còn cách khác thì vẫn thử
+    }
     title ||= player?.videoDetails?.title?.trim() ?? "";
     status = player?.playabilityStatus ?? status;
     const track = pickTrack(tracksOf(player));
@@ -150,10 +156,11 @@ export async function readYoutube(id: string): Promise<YoutubeVideo> {
     if (captions.length) return { title: title || `Video ${id}`, url: `https://www.youtube.com/watch?v=${id}`, captions };
   }
   if (status?.status === "LOGIN_REQUIRED") {
-    throw new ApiError(422, "YOUTUBE_BLOCKED", "YouTube yêu cầu đăng nhập để xem video này (video riêng tư, giới hạn tuổi, hoặc YouTube đang chặn máy chủ).");
+    throw new ApiError(422, "YOUTUBE_BLOCKED", "YouTube không cho máy chủ đọc video này: video riêng tư, giới hạn tuổi, hoặc YouTube đang yêu cầu xác minh. Hãy thử lại sau hoặc chọn video khác.");
   }
   if (status?.status && status.status !== "OK") {
     throw new ApiError(422, "YOUTUBE_UNAVAILABLE", "Không xem được video này (đã bị xóa, riêng tư hoặc bị chặn theo khu vực).");
   }
+  if (!status && failure) throw failure;
   throw new ApiError(422, "YOUTUBE_NO_CAPTIONS", "Video này không có phụ đề nên AI không đọc được nội dung. Hãy chọn video có phụ đề (nút CC trên YouTube).");
 }

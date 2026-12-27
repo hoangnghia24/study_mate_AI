@@ -394,6 +394,15 @@ describe("Nhập từ link", () => {
       assert.equal((await run({ url })).error?.code, code);
       resetAiRateLimit();
     }
+    // Trang xem video bị chuyển sang trang xác minh: vẫn báo theo lý do mà cách đầu cho biết.
+    web({
+      "https://www.youtube.com/youtubei": { body: JSON.stringify({ playabilityStatus: { status: "LOGIN_REQUIRED" } }) },
+      "https://www.youtube.com/watch": { status: 302, location: "ftp://x.vn/" },
+    });
+    assert.equal((await run({ url })).error?.code, "YOUTUBE_BLOCKED");
+    web({ "https://www.youtube.com/": { status: 429 } });
+    assert.equal((await run({ url })).error?.code, "YOUTUBE_BLOCKED");
+    resetAiRateLimit();
     // Địa chỉ phụ đề không thuộc YouTube thì không gọi tới.
     requests = [];
     tracks.captions.playerCaptionsTracklistRenderer.captionTracks[0].baseUrl = "https://evil.vn/x";
