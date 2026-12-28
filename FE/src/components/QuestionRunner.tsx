@@ -2,6 +2,7 @@
 
 import { ReactNode } from "react";
 import type { QuizOption } from "@/lib/api";
+import { MathText } from "./MathText";
 
 /** Màn hình chọn đáp án từng câu, dùng chung cho quiz và thi thử. `children` là phần nộp bài. */
 export function QuestionRunner({ questions, answers, current, onAnswer, onMove, children }: {
@@ -32,7 +33,7 @@ export function QuestionRunner({ questions, answers, current, onAnswer, onMove, 
       <div className="grid gap-6 lg:grid-cols-[1fr_260px]">
         <div className="card min-w-0 p-6">
           <span className="badge bg-canvas text-muted">Câu {index + 1} / {questions.length}</span>
-          <p className="mb-5 mt-3 text-lg font-semibold wrap-anywhere">{question.question}</p>
+          <p className="mb-5 mt-3 text-lg font-semibold wrap-anywhere"><MathText text={question.question} /></p>
           <div className="space-y-3">
             {question.options.map((option) => {
               const selected = answers[question.id] === option.key;
@@ -45,7 +46,7 @@ export function QuestionRunner({ questions, answers, current, onAnswer, onMove, 
                   }`}
                 >
                   <span className={`h-4 w-4 shrink-0 rounded-full border-2 ${selected ? "border-primary bg-primary" : "border-line"}`} />
-                  <span className="font-semibold">{option.key}.</span> <span className="min-w-0 wrap-anywhere">{option.text}</span>
+                  <span className="font-semibold">{option.key}.</span> <span className="min-w-0 wrap-anywhere"><MathText text={option.text} /></span>
                 </button>
               );
             })}

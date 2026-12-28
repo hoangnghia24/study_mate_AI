@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { ExportMenu } from "@/components/ExportMenu";
+import { MathText } from "@/components/MathText";
 import { useToast } from "@/components/ToastProvider";
 import { api, ApiError, errorText, FullQuestion, Note } from "@/lib/api";
 import { quizHtml } from "@/lib/exportFile";
@@ -166,15 +167,15 @@ export default function EditQuizPage() {
               />
             ) : (
               <>
-                <p className="mt-2 text-sm font-semibold wrap-anywhere">{q.question}</p>
+                <p className="mt-2 text-sm font-semibold wrap-anywhere"><MathText text={q.question} /></p>
                 <ul className="mt-2 space-y-1 text-sm">
                   {q.options.map((o) => (
                     <li key={o.key} className={`wrap-anywhere ${o.key === q.correctKey ? "font-medium text-success" : "text-muted"}`}>
-                      {o.key === q.correctKey && "✓ "}{o.key}. {o.text}
+                      {o.key === q.correctKey && "✓ "}{o.key}. <MathText text={o.text} />
                     </li>
                   ))}
                 </ul>
-                {q.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere">{q.explanation}</p>}
+                {q.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere"><MathText text={q.explanation} /></p>}
               </>
             )}
           </li>

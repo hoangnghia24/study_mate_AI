@@ -9,7 +9,10 @@ import TextAlign from "@tiptap/extension-text-align";
 import Highlight from "@tiptap/extension-highlight";
 import { ChangeEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "@/lib/api";
+import { markMathHtml, pastedMathHtml } from "@/lib/math";
+import { cursorAfterMath, MathBlock, MathEdit, MathInline } from "@/lib/mathNodes";
 import { htmlText, toHtml } from "@/lib/noteHtml";
+import { MathDialog } from "./MathDialog";
 
 const FONTS = [
   { label: "Mặc định", value: "" },
@@ -40,12 +43,15 @@ type Props = {
 export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  // Hộp thoại công thức: `pos` là vị trí công thức đang sửa, không có thì chèn mới tại con trỏ.
+  const [math, setMath] = useState<{ latex: string; display: boolean; pos?: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const changed = useRef(onChange);
   useEffect(() => {
     changed.current = onChange;
   }, [onChange]);
 
+  const editorRef = useRef<Editor | null>(null);
   const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: true,
@@ -59,17 +65,33 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       TableKit.configure({ table: { resizable: true } }),
       Image.configure({ resize: { enabled: true, alwaysPreserveAspectRatio: true, minWidth: 60, minHeight: 40 } }),
+      MathInline.configure({ onEdit: (edit: MathEdit) => setMath(edit) }),
+      MathBlock.configure({ onEdit: (edit: MathEdit) => setMath(edit) }),
     ],
-    content: toHtml(value),
-    editorProps: { attributes: { class: "note-body note-editor" } },
+    content: markMathHtml(toHtml(value)),
+    editorProps: {
+      attributes: { class: "note-body note-editor" },
+      transformPastedHTML: markMathHtml,
+      handlePaste: (view, event) => {
+        const data = event.clipboardData;
+        if (!data || data.getData("text/html") || view.state.selection.$from.parent.type.spec.code) return false;
+        const html = pastedMathHtml(data.getData("text/plain"));
+        if (html) editorRef.current?.chain().focus().insertContent(html).command(cursorAfterMath).run();
+        return Boolean(html);
+      },
+    },
     onUpdate: ({ editor }) => changed.current(editor.getHTML(), htmlText(editor.getHTML()).length),
   });
+
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
 
   useEffect(() => {
     if (!editor || !handleRef) return;
     handleRef({
       appendHtml: (html) => {
-        editor.chain().focus("end").insertContentAt(editor.state.doc.content.size, html).run();
+        editor.chain().focus("end").insertContentAt(editor.state.doc.content.size, markMathHtml(html)).run();
       },
     });
     return () => handleRef(null);
@@ -113,6 +135,30 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
     const chain = editor!.chain().focus();
     if (value === "p") chain.setParagraph().run();
     else chain.setHeading({ level: Number(value[1]) as 1 | 2 | 3 | 4 }).run();
+  }
+
+  function closeMath() {
+    setMath(null);
+    // focus() của TipTap chờ tới khung hình sau, gõ tiếp ngay thì mất ký tự đầu.
+    editor!.view.focus();
+  }
+
+  function saveMath(latex: string, display: boolean) {
+    const node = { type: display ? "mathBlock" : "mathInline", attrs: { latex } };
+    const chain = editor!.chain().focus();
+    if (math?.pos === undefined) chain.insertContent(node).command(cursorAfterMath).run();
+    else {
+      // Đổi từ dòng riêng về trong dòng thì công thức cần một đoạn văn bao quanh.
+      const content = math.display && !display ? { type: "paragraph", content: [node] } : node;
+      chain.insertContentAt({ from: math.pos, to: math.pos + 1 }, content).command(cursorAfterMath).run();
+    }
+    closeMath();
+  }
+
+  function removeMath() {
+    const { pos } = math!;
+    editor!.chain().focus().deleteRange({ from: pos!, to: pos! + 1 }).run();
+    closeMath();
   }
 
   return (
@@ -176,6 +222,7 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
         <Sep />
         <Btn title="Chèn bảng 3×3" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>▦ Bảng</Btn>
         <Btn title="Chèn hình ảnh" onClick={() => fileInput.current?.click()} disabled={uploading}>{uploading ? "Đang tải..." : "🖼 Ảnh"}</Btn>
+        <Btn title="Chèn công thức toán (hoặc gõ $x^2$ ngay trong bài)" onClick={() => setMath({ latex: "", display: false })}>∑ Công thức</Btn>
         <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="hidden" onChange={uploadImage} />
         <Btn title="Xóa định dạng" onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}>⌫ Định dạng</Btn>
       </div>
@@ -195,6 +242,7 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
       )}
       {uploadError && <p className="border-b border-line bg-red-50 px-3 py-1.5 text-xs text-danger">{uploadError}</p>}
       <EditorContent editor={editor} />
+      {math && <MathDialog initial={math} onSubmit={saveMath} onRemove={math.pos === undefined ? undefined : removeMath} onClose={closeMath} />}
     </div>
   );
 }

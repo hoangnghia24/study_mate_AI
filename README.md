@@ -83,6 +83,14 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 - Thanh công cụ: kiểu đoạn (đoạn văn, tiêu đề 1–4), phông chữ, cỡ chữ, màu chữ, tô nền, in đậm/nghiêng/gạch chân/gạch ngang,
   căn lề, danh sách chấm/số, trích dẫn, đường kẻ, **bảng** (thêm/xóa hàng, cột, gộp/tách ô, hàng tiêu đề) và **chèn hình ảnh**
   (PNG/JPG/GIF/WEBP tối đa 5 MB, kéo góc ảnh để đổi kích thước).
+- **Công thức toán**: bấm **∑ Công thức** rồi chọn mẫu (phân số, căn, tích phân, ma trận, hệ phương trình, chữ Hy Lạp...)
+  hoặc viết LaTeX, có xem trước. Gõ nhanh ngay trong bài: `$x^2$` cho công thức trong dòng, một đoạn chỉ có `$$...$$` cho dòng riêng.
+  Bấm vào công thức để sửa. Dán chữ có `$...$`, `\(...\)`, `\[...\]` (từ ChatGPT, file .tex) thì tự thành công thức.
+  - Công thức hiện ở ghi chú, quiz, thi thử, thẻ ghi nhớ, tóm tắt và câu trả lời AI; trong các ô nhập khác cũng viết `$...$` được.
+  - Xuất Word thì công thức vẫn sửa được bằng công cụ Equation của Word; bản in/PDF giữ nguyên hình.
+  - Lưu trong HTML dưới dạng `<span data-math="inline">$...$</span>` và `<p data-math="block">$$...$$</p>`, vẽ bằng KaTeX (`FE/src/lib/math.ts`).
+    AI đọc và viết công thức dưới dạng LaTeX đó; `BE/src/utils/mathText.ts` sửa các dấu `\` AI viết thiếu trong JSON.
+  - Số tiền như "$5-$7" và câu văn tiếng Việt nằm giữa hai dấu `$` không bị đổi thành công thức.
 - Nội dung lưu dạng HTML (backend lọc bỏ script, thuộc tính lạ). Giới hạn 20.000 ký tự tính trên phần chữ; AI chỉ nhận phần chữ.
   Ghi chú cũ dạng chữ thường vẫn hiển thị và sửa được bình thường.
 - Ảnh lưu ở `BE/uploads/images` (đổi bằng `UPLOAD_DIR`), frontend chuyển tiếp `/files/...` sang backend. Xóa hẳn ghi chú (hoặc tài khoản)
@@ -208,7 +216,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 156 test: API F1–F5, đăng nhập/phân quyền, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu
+cd BE && npm test        # 165 test: API F1–F5, đăng nhập/phân quyền, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```
