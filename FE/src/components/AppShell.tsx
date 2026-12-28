@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "./AuthProvider";
+import { JobsMenu, JobsProvider } from "./JobsProvider";
 import { SubjectModal } from "./SubjectModal";
 import { SubjectsProvider, useSubjects } from "./SubjectsProvider";
 import { ToastProvider } from "./ToastProvider";
@@ -12,11 +13,13 @@ const navClass = (active: boolean) =>
   `rounded-lg px-3 py-2 text-sm font-semibold ${active ? "bg-primary-soft text-primary" : "text-ink hover:bg-canvas"}`;
 
 /** Trang không cần đăng nhập. */
-const PUBLIC_PATHS = ["/login", "/register"];
+const PUBLIC_PATHS = ["/login", "/register", "/forgot-password"];
+/** Link đặt lại mật khẩu mở được cả khi trình duyệt đang đăng nhập (có thể là tài khoản khác). */
+const RESET_PATH = "/reset-password";
 
 function Logo({ href }: { href: string }) {
   return (
-    <Link href={href} className="mb-6 flex items-center gap-2">
+    <Link href={href} className="flex items-center gap-2">
       <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-white">📖</span>
       <span>
         <span className="block font-bold leading-tight">StudyMate</span>
@@ -38,22 +41,44 @@ function MainNav({ pathname }: { pathname: string }) {
       <Link href="/" className={navClass(pathname === "/")}>📊 Tổng quan</Link>
       <Link href="/notes" className={navClass(inNotes && !shared)}>📝 Ghi chú</Link>
       <Link href="/notes?scope=shared" className={navClass(pathname === "/notes" && shared)}>🤝 Được chia sẻ</Link>
+      <Link href="/ask" className={navClass(pathname === "/ask")}>💬 Hỏi AI theo môn</Link>
       <Link href="/review" className={navClass(pathname === "/review")}>🎯 Ôn câu sai</Link>
+      <Link href="/review/flashcards" className={navClass(pathname === "/review/flashcards")}>🃏 Ôn thẻ</Link>
+      <Link href="/exams" className={navClass(pathname.startsWith("/exams"))}>⏱ Thi thử</Link>
+      <Link href="/trash" className={navClass(pathname === "/trash")}>🗑 Thùng rác</Link>
     </nav>
   );
 }
 
 /** Thanh bên chung; tài khoản quản trị có thêm mục Quản trị. */
 function Sidebar() {
-  const { subjects } = useSubjects();
+  const { subjects, error, reload } = useSubjects();
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  // Trên điện thoại menu được thu gọn, bấm ☰ để mở; chọn một mục thì tự đóng.
+  const [menuOpen, setMenuOpen] = useState(false);
   const pathname = usePathname();
 
   return (
     <aside className={asideClass}>
-      <Logo href="/notes" />
-
+      <div className="flex items-center justify-between md:mb-6">
+        <Logo href="/notes" />
+        <button
+          className="btn-outline px-3 py-1.5 md:hidden"
+          onClick={() => setMenuOpen(!menuOpen)}
+          aria-expanded={menuOpen}
+          aria-controls="main-menu"
+        >
+          {menuOpen ? "✕ Đóng" : "☰ Menu"}
+        </button>
+      </div>
+      <div
+        id="main-menu"
+        className={`${menuOpen ? "flex" : "hidden"} mt-4 flex-1 flex-col md:mt-0 md:flex`}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest("a")) setMenuOpen(false);
+        }}
+      >
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Không gian học tập</p>
       <Suspense fallback={<nav className="mb-6" />}>
         <MainNav pathname={pathname} />
@@ -73,12 +98,17 @@ function Sidebar() {
         <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Môn học</p>
         <button onClick={() => setOpen(true)} className="text-muted hover:text-primary" aria-label="Thêm môn học">+</button>
       </div>
+      {error && (
+        <p className="mb-2 px-3 text-xs text-danger">
+          Không tải được môn học. <button onClick={reload} className="font-semibold underline">Thử lại</button>
+        </p>
+      )}
       <ul className="mb-4 space-y-1">
         {subjects.map((s) => (
           <li key={s.id}>
             <Link href={`/notes?subjectId=${s.id}`} className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm hover:bg-canvas">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
-              {s.name}
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+              <span className="wrap-anywhere">{s.name}</span>
             </Link>
           </li>
         ))}
@@ -89,7 +119,8 @@ function Sidebar() {
         <p className="mb-1 font-semibold text-violet">✨ AI hỗ trợ học tập</p>
         <p className="text-muted">Kiểm tra lại nội dung AI trước khi sử dụng.</p>
       </div>
-      <p className="mt-3 hidden text-[10px] text-muted md:block">StudyMate AI · v1.2</p>
+      <p className="mt-3 hidden text-[10px] text-muted md:block">StudyMate AI · v1.4</p>
+      </div>
 
       {open && <SubjectModal onClose={() => setOpen(false)} />}
     </aside>
@@ -102,10 +133,11 @@ function Header() {
   if (!user) return null;
   return (
     <header className="flex items-center justify-end gap-3 border-b border-line bg-white px-6 py-3">
+      <JobsMenu />
       <span className={`badge ${user.role === "admin" ? "bg-violet-soft text-violet" : "bg-primary-soft text-primary"}`}>
         {user.role === "admin" ? "Quản trị viên" : "Người học"}
       </span>
-      <span className="text-sm font-medium">{user.name}</span>
+      <Link href="/account" className="text-sm font-medium wrap-anywhere hover:text-primary hover:underline" title="Hồ sơ và mật khẩu">{user.name}</Link>
       <button
         className="btn-outline px-3 py-1.5"
         onClick={() => {
@@ -121,15 +153,17 @@ function Header() {
 
 /** Chuyển hướng theo trạng thái đăng nhập và quyền: khách → /login, người học không vào /admin (admin dùng được mọi trang). */
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, sessionError, retrySession } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
-  const isPublic = PUBLIC_PATHS.includes(pathname);
+  const isReset = pathname === RESET_PATH;
+  const isPublic = isReset || PUBLIC_PATHS.includes(pathname);
   const isAdminPath = pathname.startsWith("/admin");
 
   const target =
     user === undefined ? null
     : user === null ? (isPublic ? null : "/login")
+    : isReset ? null
     : isPublic ? (user.role === "admin" ? "/admin" : "/")
     : user.role === "user" && isAdminPath ? "/"
     : null;
@@ -138,6 +172,15 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     if (target) router.replace(target);
   }, [target, router]);
 
+  if (user === undefined && sessionError) {
+    return (
+      <div className="mx-auto mt-20 max-w-sm p-6 text-center">
+        <p className="font-semibold">{sessionError}</p>
+        <p className="mb-4 mt-1 text-sm text-muted">Bạn vẫn đang đăng nhập. Hãy kiểm tra kết nối rồi thử lại.</p>
+        <button onClick={retrySession} className="btn-primary">Thử lại</button>
+      </div>
+    );
+  }
   if (user === undefined || target) {
     return <p className="p-10 text-center text-sm text-muted">Đang tải...</p>;
   }
@@ -152,7 +195,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   );
-  return <SubjectsProvider>{layout(<Sidebar />)}</SubjectsProvider>;
+  return <SubjectsProvider><JobsProvider>{layout(<Sidebar />)}</JobsProvider></SubjectsProvider>;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {

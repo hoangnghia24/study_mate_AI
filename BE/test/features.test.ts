@@ -49,7 +49,7 @@ describe("Thẻ ghi nhớ AI", () => {
     const res = await an.post(`${V}/notes/${noteId}/flashcards`).send({});
     assert.equal(res.status, 201);
     assert.equal(res.body.data.cards.length, 10);
-    assert.deepEqual(Object.keys(res.body.data.cards[0]).sort(), ["back", "front", "id", "known"]);
+    assert.deepEqual(Object.keys(res.body.data.cards[0]).sort(), ["back", "due", "dueAt", "front", "id", "known"]);
     assert.equal(res.body.data.cards[0].known, false);
     assert.equal((await an.post(`${V}/notes/${noteId}/flashcards`).send({ count: 4 })).status, 400);
     assert.equal((await an.post(`${V}/notes/${noteId}/flashcards`).send({ count: 21 })).status, 400);
@@ -180,11 +180,13 @@ describe("Ôn câu sai", () => {
     assert.equal((await binh.post(`${V}/review/mistakes/${qid}`).send({ selectedKey: "A" })).status, 404);
   });
 
-  test("xóa ghi chú thì xóa cả bộ thẻ và lịch sử hỏi đáp", async () => {
+  test("xóa hẳn ghi chú (khỏi thùng rác) thì xóa cả bộ thẻ và lịch sử hỏi đáp", async () => {
     const { FlashcardDeck } = await import("../src/models/FlashcardDeck.js");
     const { NoteQuestion } = await import("../src/models/NoteQuestion.js");
     assert.ok((await FlashcardDeck.countDocuments({ note: noteId })) > 0);
     assert.equal((await an.delete(`${V}/notes/${noteId}`)).status, 204);
+    assert.ok((await FlashcardDeck.countDocuments({ note: noteId })) > 0); // còn trong thùng rác thì giữ lại
+    assert.equal((await an.delete(`${V}/notes/trash/${noteId}`)).status, 204);
     assert.equal(await FlashcardDeck.countDocuments({ note: noteId }), 0);
     assert.equal(await NoteQuestion.countDocuments({ note: noteId }), 0);
   });

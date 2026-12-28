@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ProgressChart } from "@/components/ProgressChart";
 import { api, errorText, formatDateTime, Stats } from "@/lib/api";
 
 function StatCard({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
@@ -26,7 +27,7 @@ export default function DashboardPage() {
   if (error) return <p className="card p-6 text-danger">{error}</p>;
   if (!stats) return <p className="text-sm text-muted">Đang tải thống kê...</p>;
 
-  const { totals, bySubject, recentAttempts } = stats;
+  const { totals, bySubject, recentAttempts, progress } = stats;
   const pct = (value: number | null) => (value === null ? "–" : `${value}%`);
 
   return (
@@ -48,6 +49,15 @@ export default function DashboardPage() {
         </Link>
       )}
 
+      {totals.dueCards > 0 && (
+        <Link href="/review/flashcards" className="card mb-6 flex items-center justify-between gap-4 bg-violet-soft p-4 hover:shadow-sm">
+          <span className="text-sm">
+            🃏 Hôm nay có <b>{totals.dueCards} thẻ ghi nhớ</b> tới ngày ôn.
+          </span>
+          <span className="shrink-0 text-sm font-semibold text-violet">Ôn thẻ →</span>
+        </Link>
+      )}
+
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Ghi chú" value={totals.notes} hint={`${totals.subjects} môn học`} />
         <StatCard label="Đã tóm tắt AI" value={totals.notesWithSummary} hint={`trên ${totals.notes} ghi chú`} />
@@ -55,8 +65,10 @@ export default function DashboardPage() {
         <StatCard label="Điểm trung bình" value={pct(totals.averageScore)} hint="tỷ lệ câu đúng" />
       </div>
 
+      {totals.attempts > 0 && <ProgressChart progress={progress} subjects={bySubject} />}
+
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <section className="card p-5">
+        <section className="card min-w-0 p-5">
           <h2 className="mb-4 font-semibold">Theo môn học</h2>
           {bySubject.length === 0 && <p className="text-sm text-muted">Chưa có môn học nào.</p>}
           <ul className="space-y-4">
@@ -64,8 +76,8 @@ export default function DashboardPage() {
               <li key={s.subjectId}>
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm">
                   <Link href={`/notes?subjectId=${s.subjectId}`} className="flex items-center gap-2 font-medium hover:text-primary">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-                    {s.name}
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+                    <span className="wrap-anywhere">{s.name}</span>
                   </Link>
                   <span className="text-xs text-muted">
                     {s.notes} ghi chú · {s.quizzes} quiz · {s.attempts} lần làm · TB {pct(s.averageScore)}
@@ -79,7 +91,7 @@ export default function DashboardPage() {
           </ul>
         </section>
 
-        <section className="card p-5">
+        <section className="card min-w-0 p-5">
           <h2 className="mb-4 font-semibold">Lần làm quiz gần đây</h2>
           {recentAttempts.length === 0 && (
             <p className="text-sm text-muted">Chưa làm quiz nào. Mở một ghi chú và bấm “Tạo quiz mới” để bắt đầu.</p>

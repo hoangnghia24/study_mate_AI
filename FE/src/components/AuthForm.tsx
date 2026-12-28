@@ -5,6 +5,18 @@ import { FormEvent, useState } from "react";
 import { ApiError, errorText } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
 
+export function AuthLogo() {
+  return (
+    <div className="mb-6 flex items-center justify-center gap-2">
+      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-white">📖</span>
+      <span>
+        <span className="block text-lg font-bold leading-tight">StudyMate</span>
+        <span className="block text-[10px] uppercase tracking-wide text-muted">AI Study Space</span>
+      </span>
+    </div>
+  );
+}
+
 /** Form đăng nhập / đăng ký dùng chung. Đăng nhập xong AppShell tự chuyển trang theo quyền. */
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const { login, register } = useAuth();
@@ -35,13 +47,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
   return (
     <div className="w-full max-w-sm">
-      <div className="mb-6 flex items-center justify-center gap-2">
-        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-white">📖</span>
-        <span>
-          <span className="block text-lg font-bold leading-tight">StudyMate</span>
-          <span className="block text-[10px] uppercase tracking-wide text-muted">AI Study Space</span>
-        </span>
-      </div>
+      <AuthLogo />
       <form onSubmit={submit} className="card space-y-4 p-6">
         <div>
           <h1 className="text-xl font-bold">{isRegister ? "Tạo tài khoản" : "Đăng nhập"}</h1>
@@ -74,6 +80,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           />
           {field("password")}
         </label>
+        {!isRegister && (
+          <Link href="/forgot-password" className="block text-right text-sm text-primary hover:underline">Quên mật khẩu?</Link>
+        )}
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
         <button className="btn-primary w-full" disabled={busy}>
           {busy ? "Đang xử lý..." : isRegister ? "Đăng ký" : "Đăng nhập"}

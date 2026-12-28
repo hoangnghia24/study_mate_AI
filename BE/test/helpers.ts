@@ -9,7 +9,16 @@ import mongoose from "mongoose";
 
 /** "repeat": AI hỏi lặp lại cùng các câu (giống ghi chú ngắn đã hết ý để hỏi). */
 export type MockMode = "ok" | "invalid" | "down" | "repeat";
-export const ollama = { mode: "ok" as MockMode, calls: [] as { system: string; content: string; numCtx?: number }[] };
+export const ollama = {
+  mode: "ok" as MockMode,
+  calls: [] as { system: string; content: string; numCtx?: number }[],
+  /** Chạy một lần trước khi "AI" trả lời lượt tiếp theo (giả lập người dùng thao tác trong lúc chờ AI). */
+  /** Model giả có đọc được ảnh không (PDF scan). */
+  vision: false,
+  /** Số đoạn đã được tạo vector. */
+  embedded: 0,
+  beforeReply: null as null | (() => Promise<unknown>),
+};
 
 let questionCounter = 0;
 
@@ -33,6 +42,9 @@ function fakeAnswer(format: { properties: Record<string, { minItems?: number }> 
       cards: Array.from({ length: props.cards.minItems ?? 10 }, (_, i) => ({ front: `Khái niệm ${i + 1}?`, back: `Định nghĩa ${i + 1}.` })),
     };
   }
+  if (props.text) return { text: "Trang scan: giao thức TCP là giao thức hướng kết nối, bắt tay ba bước." };
+  // Hỏi đáp trên cả môn: chỉ dùng ghi chú đứng đầu (đoạn gần câu hỏi nhất).
+  if (props.notes) return { answer: "Trả lời từ ghi chú thứ nhất.", found: true, notes: [1, 99] };
   // Hỏi đáp: câu hỏi có chữ "ngoài lề" thì giả lập ghi chú không có thông tin.
   if (props.answer) {
     const off = ollama.calls.at(-1)?.content.includes("ngoài lề");
@@ -45,18 +57,32 @@ function startMockOllama(): Promise<http.Server> {
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       if (ollama.mode === "down") {
         res.statusCode = 500;
         res.end("model not found");
         return;
       }
       const request = JSON.parse(body);
+      if (req.url === "/api/show") {
+        res.end(JSON.stringify({ capabilities: ollama.vision ? ["completion", "vision"] : ["completion"] }));
+        return;
+      }
+      // Vector giả: đếm số lần xuất hiện của vài từ khóa, đủ để tìm được ghi chú có từ trong câu hỏi.
+      if (req.url === "/api/embed") {
+        ollama.embedded += request.input.length;
+        const words = ["tcp", "http", "chuỗi", "cây"];
+        res.end(JSON.stringify({ embeddings: request.input.map((t: string) => [0.01, ...words.map((w) => t.toLowerCase().split(w).length - 1)]) }));
+        return;
+      }
       ollama.calls.push({
         system: request.messages[0].content,
         content: request.messages[1].content,
         numCtx: request.options?.num_ctx,
       });
+      const hook = ollama.beforeReply;
+      ollama.beforeReply = null;
+      await hook?.();
       const content = ollama.mode === "invalid" ? '{"points": []}' : JSON.stringify(fakeAnswer(request.format));
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify({ message: { content } }));

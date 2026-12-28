@@ -47,7 +47,7 @@ export function cleanNoteHtml(html: string) {
   });
 }
 
-/** Phần chữ của ghi chú (gửi AI, đếm ký tự). Bảng thành các ô cách nhau bằng " | ". */
+/** Phần chữ của ghi chú để gửi AI. Bảng thành các ô cách nhau bằng " | ". */
 export function noteText(content: string) {
   if (!isHtml(content)) return content;
   return convert(content, {
@@ -63,6 +63,30 @@ export function noteText(content: string) {
     ],
   }).trim();
 }
+
+/**
+ * Chữ người dùng nhìn thấy, dùng để đếm giới hạn 20.000 ký tự và để tìm kiếm.
+ * PHẢI giống hệt `htmlText` ở FE/src/lib/noteHtml.ts, nếu không bộ đếm trên web và backend sẽ lệch nhau.
+ */
+export function visibleText(content: string) {
+  if (!isHtml(content)) return content;
+  return content
+    .replace(/<\/(p|h[1-6]|li|tr|blockquote)>/gi, "\n")
+    .replace(/<\/t[dh]>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Chữ thuần trên một dòng để tìm kiếm (không dính tên thẻ HTML, "&amp;"...). */
+export const searchText = (content: string) => visibleText(content).normalize("NFC").replace(/\s+/g, " ").trim();
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

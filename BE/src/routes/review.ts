@@ -1,8 +1,10 @@
 import { Router } from "express";
 import { isValidObjectId, type Types } from "mongoose";
+import { FlashcardDeck } from "../models/FlashcardDeck.js";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { notFound, validationError } from "../utils/http.js";
+import { isDue } from "../utils/schedule.js";
 
 /** Ôn câu sai: gom các câu trả lời sai ở mọi quiz của người học để luyện lại. */
 export const reviewRouter = Router();
@@ -20,9 +22,13 @@ export async function findMistakes(owner: Types.ObjectId | string, noteId?: stri
 
   const mistakes = [];
   for (const quiz of quizzes) {
+    // Không thấy ghi chú = đang ở thùng rác: tạm ẩn câu sai của nó.
+    const noteTitle = titleById.get(String(quiz.note));
+    if (noteTitle === undefined) continue;
     // Lần làm mới nhất nằm cuối mảng attempts.
     const attempts = [...quiz.attempts].sort((a, b) => new Date(a.submittedAt!).getTime() - new Date(b.submittedAt!).getTime());
     for (const q of quiz.questions) {
+      if (q.flagged) continue; // câu người học đã báo sai
       const id = String(q._id);
       let last: { selectedKey: string; submittedAt: Date } | null = null;
       for (const a of attempts) {
@@ -35,8 +41,7 @@ export async function findMistakes(owner: Types.ObjectId | string, noteId?: stri
         questionId: id,
         quizId: String(quiz._id),
         noteId: String(quiz.note),
-        // Ghi chú bị xóa thì quiz cũng bị xóa; ghi chú được chia sẻ rồi bị bỏ chia sẻ vẫn giữ tiêu đề.
-        noteTitle: titleById.get(String(quiz.note)) ?? "(ghi chú không còn)",
+        noteTitle,
         question: q.question,
         options: q.options.map((o) => ({ key: o.key, text: o.text })),
         lastSelectedKey: last.selectedKey,
@@ -47,6 +52,37 @@ export async function findMistakes(owner: Types.ObjectId | string, noteId?: stri
   mistakes.sort((a, b) => new Date(b.lastWrongAt).getTime() - new Date(a.lastWrongAt).getTime());
   return mistakes;
 }
+
+/** Thẻ tới ngày ôn (kể cả thẻ mới) của các ghi chú còn xem được. */
+export async function findDueCards(owner: Types.ObjectId) {
+  const decks = await FlashcardDeck.find({ owner }).lean();
+  const notes = await Note.find(
+    { _id: { $in: decks.map((d) => d.note) }, $or: [{ owner }, { sharedWith: owner }] },
+    { title: 1 },
+  ).lean();
+  const titleById = new Map(notes.map((n) => [String(n._id), n.title]));
+  const now = new Date();
+  return decks
+    .flatMap((deck) => {
+      const noteTitle = titleById.get(String(deck.note));
+      if (noteTitle === undefined) return [];
+      return deck.cards.filter((c) => isDue(c, now)).map((c) => ({
+        id: String(c._id),
+        noteId: String(deck.note),
+        noteTitle,
+        front: c.front,
+        back: c.back,
+        dueAt: c.dueAt ?? null,
+      }));
+    })
+    // Thẻ quá hạn lâu nhất trước, thẻ mới sau cùng.
+    .sort((a, b) => (a.dueAt?.getTime() ?? Infinity) - (b.dueAt?.getTime() ?? Infinity) || 0);
+}
+
+/** GET /review/flashcards: các thẻ cần ôn hôm nay từ mọi ghi chú. */
+reviewRouter.get("/flashcards", async (req, res) => {
+  res.json({ data: await findDueCards(req.user!._id) });
+});
 
 /** GET /review/mistakes?noteId=: danh sách câu sai (không kèm đáp án đúng, giống quiz). */
 reviewRouter.get("/mistakes", async (req, res) => {

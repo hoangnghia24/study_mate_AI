@@ -1,21 +1,28 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, ApiError, errorText, formatDateTime, NoteQuestion } from "@/lib/api";
+import { AiQuestion, api, ApiError, errorText, formatDateTime } from "@/lib/api";
 
-/** Gợi ý câu hỏi nhanh cho người mới dùng. */
-const SUGGESTIONS = ["Ý chính của bài này là gì?", "Giải thích khái niệm quan trọng nhất", "Cho một ví dụ minh họa"];
-
-/** Hỏi AI về ghi chú: AI chỉ trả lời dựa trên nội dung ghi chú, lịch sử hỏi đáp lưu riêng từng người. */
-export function NoteAsk({ noteId }: { noteId: string }) {
-  const [items, setItems] = useState<NoteQuestion[]>([]);
+/**
+ * Hỏi đáp với AI trên một ghi chú (path = /notes/:id/questions) hoặc cả môn học (path = /subjects/:id/questions).
+ * Lịch sử hỏi đáp lưu riêng từng người.
+ */
+export function AskAI({ path, title, hint, placeholder, suggestions }: {
+  path: string;
+  title: string;
+  hint: string;
+  placeholder: string;
+  suggestions: string[];
+}) {
+  const [items, setItems] = useState<AiQuestion[]>([]);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api<NoteQuestion[]>(`/notes/${noteId}/questions`).then((res) => setItems(res.data)).catch(() => {});
-  }, [noteId]);
+    api<AiQuestion[]>(path).then((res) => setItems(res.data)).catch(() => {});
+  }, [path]);
 
   async function ask(text: string) {
     const q = text.trim();
@@ -26,7 +33,7 @@ export function NoteAsk({ noteId }: { noteId: string }) {
     setAsking(true);
     setError("");
     try {
-      const res = await api<NoteQuestion>(`/notes/${noteId}/questions`, { method: "POST", body: { question: q } });
+      const res = await api<AiQuestion>(path, { method: "POST", body: { question: q } });
       setItems((list) => [res.data, ...list]);
       setQuestion("");
     } catch (e) {
@@ -37,9 +44,9 @@ export function NoteAsk({ noteId }: { noteId: string }) {
   }
 
   async function clear() {
-    if (!confirm("Xóa toàn bộ lịch sử hỏi đáp của bạn trên ghi chú này?")) return;
+    if (!confirm("Xóa toàn bộ lịch sử hỏi đáp của bạn ở đây?")) return;
     try {
-      await api(`/notes/${noteId}/questions`, { method: "DELETE" });
+      await api(path, { method: "DELETE" });
       setItems([]);
     } catch (e) {
       setError(errorText(e));
@@ -49,12 +56,12 @@ export function NoteAsk({ noteId }: { noteId: string }) {
   return (
     <section className="card p-5">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <h2 className="font-semibold">💬 Hỏi AI về ghi chú</h2>
+        <h2 className="font-semibold">{title}</h2>
         {items.length > 0 && (
           <button onClick={clear} className="text-xs text-muted hover:text-danger">Xóa lịch sử</button>
         )}
       </div>
-      <p className="mb-3 text-xs text-muted">AI chỉ trả lời dựa trên nội dung ghi chú này, không dùng kiến thức bên ngoài.</p>
+      <p className="mb-3 text-xs text-muted">{hint}</p>
 
       <form
         onSubmit={(e) => {
@@ -68,14 +75,14 @@ export function NoteAsk({ noteId }: { noteId: string }) {
           value={question}
           maxLength={500}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Đặt câu hỏi về nội dung ghi chú..."
+          placeholder={placeholder}
           aria-label="Câu hỏi cho AI"
         />
         <button className="btn-ai shrink-0" disabled={asking}>{asking ? "AI đang trả lời..." : "Hỏi"}</button>
       </form>
       {items.length === 0 && !asking && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {SUGGESTIONS.map((s) => (
+          {suggestions.map((s) => (
             <button key={s} type="button" onClick={() => ask(s)} className="rounded-full border border-line px-3 py-1 text-xs hover:bg-canvas">
               {s}
             </button>
@@ -87,11 +94,19 @@ export function NoteAsk({ noteId }: { noteId: string }) {
       <ul className="mt-4 space-y-3">
         {items.map((item) => (
           <li key={item.id} className="rounded-lg border border-line p-3 text-sm">
-            <p className="font-semibold">🙋 {item.question}</p>
+            <p className="font-semibold wrap-anywhere">🙋 {item.question}</p>
             <p className={`mt-2 whitespace-pre-wrap rounded-lg px-3 py-2 ${item.found ? "bg-violet-soft" : "bg-amber-50 text-warning"}`}>
               {item.found ? "✨ " : "⚠️ "}
               {item.answer}
             </p>
+            {item.sources && item.sources.length > 0 && (
+              <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                <span className="text-muted">Lấy từ:</span>
+                {item.sources.map((s) => (
+                  <Link key={s.noteId} href={`/notes/${s.noteId}`} className="font-medium text-primary wrap-anywhere hover:underline">📝 {s.title}</Link>
+                ))}
+              </p>
+            )}
             <p className="mt-1 text-[11px] text-muted">{formatDateTime(item.createdAt)}</p>
           </li>
         ))}

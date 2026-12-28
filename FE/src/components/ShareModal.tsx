@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { api, ApiError, errorText, Note } from "@/lib/api";
+import { Backdrop } from "./Backdrop";
 import { useToast } from "./ToastProvider";
 
 /** Chia sẻ ghi chú (chỉ xem) cho tài khoản khác bằng email, hoặc bỏ chia sẻ. */
@@ -38,8 +39,8 @@ export function ShareModal({ note, onChange, onClose }: { note: Note; onChange: 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
-      <div className="card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+    <Backdrop onClose={onClose}>
+      <div className="card w-full max-w-md p-6" role="dialog" aria-modal="true">
         <div className="mb-4 flex items-start justify-between">
           <div>
             <h2 className="text-lg font-bold">Chia sẻ ghi chú</h2>
@@ -73,6 +74,6 @@ export function ShareModal({ note, onChange, onClose }: { note: Note; onChange: 
           ))}
         </ul>
       </div>
-    </div>
+    </Backdrop>
   );
 }

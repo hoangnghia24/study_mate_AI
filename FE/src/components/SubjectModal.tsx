@@ -2,13 +2,14 @@
 
 import { FormEvent, useState } from "react";
 import { api, errorText, Subject } from "@/lib/api";
+import { Backdrop } from "./Backdrop";
 import { useSubjects } from "./SubjectsProvider";
 import { useToast } from "./ToastProvider";
 
 const COLORS = ["#3B82F6", "#7045B5", "#2E5E52", "#3A7D50", "#8E4E1C", "#A3323A"];
 
 export function SubjectModal({ onClose }: { onClose: () => void }) {
-  const { subjects, reload } = useSubjects();
+  const { subjects, error: loadError, reload } = useSubjects();
   const toast = useToast();
   const [editing, setEditing] = useState<Subject | null>(null);
   const [name, setName] = useState("");
@@ -50,6 +51,7 @@ export function SubjectModal({ onClose }: { onClose: () => void }) {
     try {
       await api(`/subjects/${subject.id}`, { method: "DELETE" });
       await reload();
+      if (editing?.id === subject.id) startEdit(null); // đang sửa chính môn vừa xóa
       toast(`Đã xóa môn "${subject.name}".`);
     } catch (e) {
       setError(errorText(e));
@@ -58,19 +60,24 @@ export function SubjectModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="card w-full max-w-md p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <Backdrop onClose={onClose}>
+      <div className="card w-full max-w-md p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">Quản lý môn học</h2>
           <button onClick={onClose} className="text-muted hover:text-ink" aria-label="Đóng">✕</button>
         </div>
 
         <ul className="mb-4 max-h-60 space-y-2 overflow-y-auto">
-          {subjects.length === 0 && <li className="text-sm text-muted">Chưa có môn học nào.</li>}
+          {loadError && (
+            <li className="text-sm text-danger">
+              Không tải được môn học: {loadError} <button type="button" onClick={reload} className="underline">Thử lại</button>
+            </li>
+          )}
+          {!loadError && subjects.length === 0 && <li className="text-sm text-muted">Chưa có môn học nào.</li>}
           {subjects.map((s) => (
             <li key={s.id} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-              <span className="flex-1 text-sm">{s.name}</span>
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+              <span className="flex-1 text-sm wrap-anywhere">{s.name}</span>
               <button onClick={() => startEdit(s)} className="text-xs font-medium text-primary">Sửa</button>
               <button onClick={() => remove(s)} className="text-xs font-medium text-danger">Xóa</button>
             </li>
@@ -78,7 +85,7 @@ export function SubjectModal({ onClose }: { onClose: () => void }) {
         </ul>
 
         <form onSubmit={save} className="space-y-3 border-t border-line pt-4">
-          <p className="text-sm font-semibold">{editing ? `Sửa "${editing.name}"` : "Thêm môn học"}</p>
+          <p className="text-sm font-semibold wrap-anywhere">{editing ? `Sửa "${editing.name}"` : "Thêm môn học"}</p>
           <input className="input" value={name} maxLength={50} placeholder="Tên môn học" onChange={(e) => setName(e.target.value)} />
           <div className="flex gap-2">
             {COLORS.map((c) => (
@@ -99,6 +106,6 @@ export function SubjectModal({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       </div>
-    </div>
+    </Backdrop>
   );
 }

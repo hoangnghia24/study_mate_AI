@@ -446,7 +446,7 @@
           ]
         },
         {
-          "name": "Nhập PDF (chọn file ở tab Body)",
+          "name": "Nhập file PDF, Word, PowerPoint, Excel (chọn file ở tab Body)",
           "request": {
             "method": "POST",
             "header": [],
@@ -483,7 +483,33 @@
           }
         },
         {
-          "name": "Tiến độ nhập PDF",
+          "name": "Nhập từ link YouTube hoặc trang web",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notes/import-url",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notes",
+                "import-url"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://nodejs.org/en/about\",\n  \"subjectId\": \"{{subjectId}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Tiến độ nhập tài liệu",
           "request": {
             "method": "GET",
             "header": [],

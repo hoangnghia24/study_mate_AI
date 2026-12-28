@@ -23,3 +23,46 @@ export function aiRateLimit(req: Request, _res: Response, next: NextFunction) {
 export function resetAiRateLimit() {
   calls.clear();
 }
+
+/* ---------- Chống dò mật khẩu ---------- */
+
+const LOGIN_WINDOW_MS = 15 * 60_000;
+/** Số lần nhập sai cho mỗi email từ một địa chỉ IP. */
+const MAX_WRONG_PER_EMAIL = 5;
+/** Số lần nhập sai từ một IP cho mọi email (cao hơn vì cả lớp có thể dùng chung một mạng). */
+const MAX_WRONG_PER_IP = 50;
+const logins = new Map<string, number[]>();
+
+/**
+ * Tính trước một lần thử (gửi nhiều request cùng lúc cũng không vượt được giới hạn).
+ * Trả về hàm hoàn lại, gọi khi mật khẩu đúng. Quá giới hạn thì báo 429.
+ */
+export function takeLoginAttempt(ip: string, email: string, action = "đăng nhập sai") {
+  const now = Date.now();
+  // Dọn bộ đếm đã hết hạn để bộ nhớ không phình mãi.
+  for (const [key, times] of logins) {
+    const recent = times.filter((time) => now - time < LOGIN_WINDOW_MS);
+    if (recent.length) logins.set(key, recent);
+    else logins.delete(key);
+  }
+  const emailKey = `${ip} ${email}`;
+  for (const [key, max] of [[emailKey, MAX_WRONG_PER_EMAIL], [ip, MAX_WRONG_PER_IP]] as const) {
+    const times = logins.get(key) ?? [];
+    if (times.length >= max) {
+      const minutes = Math.ceil((times[0] + LOGIN_WINDOW_MS - now) / 60_000);
+      throw new ApiError(429, "TOO_MANY_LOGINS", `Bạn đã ${action} quá nhiều lần. Hãy thử lại sau ${minutes} phút.`);
+    }
+  }
+  for (const key of [emailKey, ip]) logins.set(key, [...(logins.get(key) ?? []), now]);
+
+  return () => {
+    logins.delete(emailKey);
+    const times = logins.get(ip) ?? [];
+    logins.set(ip, times.filter((_, i) => i !== times.indexOf(now)));
+  };
+}
+
+/** Xóa bộ đếm (dùng trong test). */
+export function resetLoginLimit() {
+  logins.clear();
+}

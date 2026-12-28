@@ -5,6 +5,9 @@ const cardSchema = new Schema({
   back: { type: String, required: true },
   // Người học tự đánh dấu "đã nhớ" khi ôn thẻ.
   known: { type: Boolean, default: false },
+  // Lịch ôn lặp lại ngắt quãng (utils/schedule.ts). dueAt = null: thẻ mới, chưa ôn lần nào.
+  box: { type: Number, default: 0 },
+  dueAt: { type: Date, default: null },
 });
 
 /** Bộ thẻ ghi nhớ AI tạo từ một ghi chú. Mỗi người một bộ cho mỗi ghi chú (tạo lại thì thay bộ cũ). */

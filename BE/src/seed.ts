@@ -5,7 +5,12 @@
  */
 import mongoose from "mongoose";
 import { config } from "./config.js";
+import { Exam } from "./models/Exam.js";
+import { FlashcardDeck } from "./models/FlashcardDeck.js";
 import { Note } from "./models/Note.js";
+import { NoteIndex } from "./models/NoteIndex.js";
+import { NoteQuestion } from "./models/NoteQuestion.js";
+import { SubjectQuestion } from "./models/SubjectQuestion.js";
 import { Quiz } from "./models/Quiz.js";
 import { Subject } from "./models/Subject.js";
 import { User } from "./models/User.js";
@@ -16,7 +21,7 @@ const opts = (a: string, b: string, c: string, d: string) =>
 
 async function seed() {
   await mongoose.connect(config.mongoUri);
-  await Promise.all([Quiz.deleteMany({}), Note.deleteMany({}), Subject.deleteMany({}), User.deleteMany({})]);
+  await Promise.all([Quiz.deleteMany({}), Note.deleteMany({}), FlashcardDeck.deleteMany({}), NoteQuestion.deleteMany({}), NoteIndex.deleteMany({}), SubjectQuestion.deleteMany({}), Exam.deleteMany({}), Subject.deleteMany({}), User.deleteMany({})]);
   await Subject.syncIndexes();
 
   const [, an, binh] = await User.create([
