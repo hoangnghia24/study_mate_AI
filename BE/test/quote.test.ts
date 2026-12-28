@@ -1,5 +1,6 @@
 /** Câu trích nguồn: code tự dò câu AI trích trong ghi chú, câu không có thật thì không được hiện như trích dẫn. */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, test } from "node:test";
 import supertest from "supertest";
 import { locateQuote } from "../src/ai/quote.js";
@@ -61,7 +62,7 @@ before(async () => {
   const { app, teardown: stop } = await setup();
   teardown = stop;
   api = supertest(app);
-  const { body } = await api.post(`${V}/auth/register`).send({ name: "Trích", email: "trich@test.vn", password: "matkhau123" });
+  const { body } = await api.post(`${V}/auth/register`).send({ name: "Trích", email: "trich@test.vn", password: randomUUID() });
   auth = { Authorization: `Bearer ${body.data.token}` };
   subjectId = (await api.post(`${V}/subjects`).set(auth).send({ name: "Mạng", color: "#2E5E52" })).body.data.id;
   noteId = (await api.post(`${V}/notes`).set(auth).send({ title: "Giao vận", content: NOTE, subjectId })).body.data.id;
