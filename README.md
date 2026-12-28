@@ -296,7 +296,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 260 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
+cd BE && npm test        # 267 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```
