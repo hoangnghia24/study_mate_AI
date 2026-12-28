@@ -143,15 +143,16 @@ describe("Xác thực hai bước", () => {
     assert.ok(uri.startsWith("otpauth://totp/StudyMate%20AI%3A") && uri.includes(secret));
     assert.equal((await login(email)).body.data.user.twoFactor, false); // chưa xác nhận thì chưa bật
     assert.equal((await post("/2fa/enable", { code: "abc" })).status, 400);
-    const res = await post("/2fa/enable", { code: totpCode(secret, step()) });
+    const usedStep = step();
+    const res = await post("/2fa/enable", { code: totpCode(secret, usedStep) });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.body.data.user.twoFactor, true);
-    return { id: user.id, token, secret, recoveryCodes: res.body.data.recoveryCodes as string[], post };
+    return { id: user.id, token, secret, recoveryCodes: res.body.data.recoveryCodes as string[], usedStep, post };
   }
   const second = (challenge: unknown, code: unknown) => api.post(`${V}/auth/login/2fa`).send({ challenge, code });
 
   test("đăng nhập cần thêm mã; mỗi mã dùng một lần; mã khôi phục dùng một lần", async () => {
-    const { id, secret, recoveryCodes } = await enable("hai@sec.vn");
+    const { id, secret, recoveryCodes, usedStep } = await enable("hai@sec.vn");
     const saved = JSON.stringify(await User.findById(id).lean());
     assert.equal(recoveryCodes.length, 10);
     assert.ok(recoveryCodes.every((code) => /^[A-Z2-7]{5}-[A-Z2-7]{5}$/.test(code) && !saved.includes(code)));
@@ -161,8 +162,9 @@ describe("Xác thực hai bước", () => {
     assert.equal(first.token, undefined);
     assert.equal((await me(first.challenge)).status, 401); // challenge không phải token đăng nhập
     assert.equal((await second(first.challenge, "000000")).status, 400);
-    const code = totpCode(secret, step() + 1); // mã của bước hiện tại đã dùng lúc bật
-    assert.equal((await second(first.challenge, totpCode(secret, step()))).status, 400);
+    // Tính từ bước đã dùng lúc bật, không từ giờ hiện tại: test có thể chạy ngang mốc 30 giây.
+    const code = totpCode(secret, usedStep + 1);
+    assert.equal((await second(first.challenge, totpCode(secret, usedStep))).status, 400);
     const ok = await second(first.challenge, code);
     assert.equal((await me(ok.body.data.token)).status, 200);
     assert.equal((await second(first.challenge, code)).status, 400);
