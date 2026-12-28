@@ -5,6 +5,8 @@ const questionSchema = new Schema({
   options: [{ _id: false, key: String, text: String }],
   correctKey: { type: String, enum: ["A", "B", "C", "D"], required: true },
   explanation: { type: String, default: "" },
+  // Câu trong ghi chú chứa đáp án. null: AI không trích được câu có thật; không có trường: câu tạo trước khi có tính năng này.
+  quote: { type: String },
   // Lần cuối người học trả lời đúng câu này ở trang "Ôn câu sai" (câu sai sau thời điểm này lại hiện ra).
   masteredAt: { type: Date, default: null },
   // Người học báo câu này sai: không đưa vào "Ôn câu sai" và thi thử.

@@ -145,9 +145,17 @@ noteToolsRouter.post("/:id/questions", aiRateLimit, async (req, res) => {
   const me = req.user!._id;
   const note = await findReadableNote(String(req.params.id), me);
   assertLongEnough(note);
-  const { answer, found, model } = await answerQuestion(noteText(note.content), question);
+  const { answer, found, quotes, model } = await answerQuestion(noteText(note.content), question);
   await assertNoteStillExists(note._id);
-  const item = await NoteQuestion.create({ note: note._id, owner: me, question, answer, found, model });
+  const item = await NoteQuestion.create({
+    note: note._id,
+    owner: me,
+    question,
+    answer,
+    found,
+    quotes: quotes.map((text) => ({ noteId: String(note._id), text })),
+    model,
+  });
   res.status(201).json({ data: toJson(item) });
 });
 

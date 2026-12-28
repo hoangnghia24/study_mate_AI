@@ -43,6 +43,7 @@ export default function AttemptPage() {
         total={attempt.total}
         results={attempt.results}
         quizId={id}
+        noteId={attempt.noteId}
         flagged={quiz.questions.filter((q) => q.flagged).map((q) => q.id)}
       />
     </div>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { MathText } from "@/components/MathText";
+import { QuestionQuote } from "@/components/SourceQuote";
 import { useToast } from "@/components/ToastProvider";
 import { api, errorText, formatDateTime, Mistake, MistakeResult } from "@/lib/api";
 
@@ -158,6 +159,7 @@ export default function ReviewPage() {
                         {result.isCorrect ? "✓ Chính xác! Câu này đã được đánh dấu đã thuộc." : `✗ Chưa đúng. Đáp án đúng: ${result.correctKey}`}
                       </p>
                       {result.explanation && <p className="mt-1 text-ink"><MathText text={result.explanation} /></p>}
+                      <QuestionQuote quote={result.quote} noteId={m.noteId} />
                       <button onClick={() => flag(m)} className="mt-2 text-muted underline hover:text-danger">⚑ Câu hỏi này sai</button>
                     </div>
                   ) : (

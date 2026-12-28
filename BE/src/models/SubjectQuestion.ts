@@ -8,6 +8,8 @@ const subjectQuestionSchema = new Schema(
     question: { type: String, required: true, maxlength: 500 },
     answer: { type: String, required: true },
     found: { type: Boolean, default: true },
+    // Các câu trong ghi chú mà câu trả lời dựa vào. Không có trường: câu hỏi cũ, trước khi có tính năng này.
+    quotes: { type: [{ _id: false, noteId: String, text: String }], default: undefined },
     sources: [{ _id: false, noteId: String, title: String }],
     model: String,
   },

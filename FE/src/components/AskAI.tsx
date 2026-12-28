@@ -4,17 +4,20 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AiQuestion, api, ApiError, errorText, formatDateTime } from "@/lib/api";
 import { MathText } from "./MathText";
+import { SourceQuote } from "./SourceQuote";
 
 /**
  * Hỏi đáp với AI trên một ghi chú (path = /notes/:id/questions) hoặc cả môn học (path = /subjects/:id/questions).
  * Lịch sử hỏi đáp lưu riêng từng người.
  */
-export function AskAI({ path, title, hint, placeholder, suggestions }: {
+export function AskAI({ path, title, hint, placeholder, suggestions, onQuote }: {
   path: string;
   title: string;
   hint: string;
   placeholder: string;
   suggestions: string[];
+  /** Đang ở trang của chính ghi chú đó: bấm câu trích thì cuộn tới thay vì mở tab mới. */
+  onQuote?: (text: string) => void;
 }) {
   const [items, setItems] = useState<AiQuestion[]>([]);
   const [question, setQuestion] = useState("");
@@ -100,6 +103,10 @@ export function AskAI({ path, title, hint, placeholder, suggestions }: {
               {item.found ? "✨ " : "⚠️ "}
               <MathText text={item.answer} />
             </p>
+            {item.quotes?.map((q) => <SourceQuote key={q.text} text={q.text} noteId={q.noteId} onOpen={onQuote} />)}
+            {item.found && item.quotes?.length === 0 && (
+              <p className="mt-2 text-xs text-warning">⚠️ AI không trích được câu nào khớp với ghi chú, hãy tự kiểm tra lại câu trả lời này.</p>
+            )}
             {item.sources && item.sources.length > 0 && (
               <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                 <span className="text-muted">Lấy từ:</span>
