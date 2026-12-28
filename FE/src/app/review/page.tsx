@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/ToastProvider";
-import { api, errorText, formatDateTime, Mistake, MistakeResult } from "@/lib/api";
+import { AnswerInput } from "@/components/AnswerInput";
+import { TypedAnswer } from "@/components/QuizResults";
+import { api, errorText, formatDateTime, isTextType, Mistake, MistakeResult, TYPE_NAME } from "@/lib/api";
 
 type Meta = { total: number; notes: { noteId: string; noteTitle: string; count: number }[] };
 
@@ -16,6 +18,8 @@ export default function ReviewPage() {
   const [meta, setMeta] = useState<Meta>({ total: 0, notes: [] });
   const [noteId, setNoteId] = useState("");
   const [selected, setSelected] = useState<Record<string, string>>({});
+  // Câu đang chờ chấm (câu trả lời ngắn do AI chấm nên mất vài giây).
+  const [checking, setChecking] = useState("");
   const [results, setResults] = useState<Record<string, MistakeResult>>({});
   const [error, setError] = useState("");
   const toast = useToast();
@@ -43,13 +47,27 @@ export default function ReviewPage() {
   }, []);
 
   async function check(m: Mistake) {
-    const key = selected[m.questionId];
-    if (!key) return;
+    const answer = selected[m.questionId]?.trim();
+    if (!answer || checking) return;
+    setChecking(m.questionId);
     try {
-      const res = await api<MistakeResult>(`/review/mistakes/${m.questionId}`, { method: "POST", body: { selectedKey: key } });
+      const body = isTextType(m.type) ? { text: answer } : { selectedKey: answer };
+      const res = await api<MistakeResult>(`/review/mistakes/${m.questionId}`, { method: "POST", body });
       setResults((r) => ({ ...r, [m.questionId]: res.data }));
     } catch (e) {
-      setError(errorText(e));
+      toast(errorText(e), "error");
+    } finally {
+      setChecking("");
+    }
+  }
+
+  /** Người học so với đáp án mẫu và tự chấm câu gõ chữ là đúng. */
+  async function markCorrect(m: Mistake) {
+    try {
+      await api(`/review/mistakes/${m.questionId}`, { method: "POST", body: { selfCorrect: true } });
+      setResults((r) => ({ ...r, [m.questionId]: { ...r[m.questionId], isCorrect: true, gradedBy: "self" } }));
+    } catch (e) {
+      toast(errorText(e), "error");
     }
   }
 
@@ -80,6 +98,9 @@ export default function ReviewPage() {
           <p className="mt-1 text-sm text-muted">
             Các câu bạn trả lời sai ở lần làm quiz gần nhất. Trả lời đúng lại thì câu được đánh dấu đã thuộc.
           </p>
+          <Link href="/review/weak" className="mt-1 inline-block text-sm font-semibold text-primary hover:underline">
+            Xem phần yếu và luyện bằng câu hỏi mới →
+          </Link>
         </div>
         {meta.notes.length > 1 && (
           <select
@@ -123,10 +144,20 @@ export default function ReviewPage() {
               return (
                 <div key={m.questionId} className={`card p-5 ${result?.isCorrect ? "border-success" : ""}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="badge bg-red-50 text-danger">Câu {i + 1}</span>
+                    <span className="badge bg-red-50 text-danger">Câu {i + 1} · {TYPE_NAME[m.type]}</span>
                     <Link href={`/notes/${m.noteId}`} className="truncate text-xs text-muted hover:text-primary">📝 {m.noteTitle}</Link>
                   </div>
                   <p className="mb-3 mt-2 text-sm font-semibold">{m.question}</p>
+                  {isTextType(m.type) && !result && (
+                    <AnswerInput
+                      type={m.type}
+                      value={selected[m.questionId] ?? ""}
+                      disabled={checking === m.questionId}
+                      onChange={(text) => setSelected((s) => ({ ...s, [m.questionId]: text }))}
+                      onEnter={() => check(m)}
+                    />
+                  )}
+                  {isTextType(m.type) && result && <TypedAnswer result={result} />}
                   <div className="space-y-2">
                     {m.options.map((o) => {
                       const isPicked = selected[m.questionId] === o.key;
@@ -154,18 +185,21 @@ export default function ReviewPage() {
                   {result ? (
                     <div className={`mt-3 rounded-lg px-3 py-2 text-xs ${result.isCorrect ? "bg-primary-soft text-success" : "bg-red-50 text-danger"}`}>
                       <p className="font-semibold">
-                        {result.isCorrect ? "✓ Chính xác! Câu này đã được đánh dấu đã thuộc." : `✗ Chưa đúng. Đáp án đúng: ${result.correctKey}`}
+                        {result.isCorrect ? "✓ Chính xác! Câu này đã được đánh dấu đã thuộc." : `✗ Chưa đúng.${result.correctKey ? ` Đáp án đúng: ${result.correctKey}` : ""}`}
                       </p>
                       {result.explanation && <p className="mt-1 text-ink">{result.explanation}</p>}
+                      {result.text && !result.isCorrect && (
+                        <button onClick={() => markCorrect(m)} className="mr-3 mt-2 font-semibold text-primary underline">Tính câu này là đúng</button>
+                      )}
                       <button onClick={() => flag(m)} className="mt-2 text-muted underline hover:text-danger">⚑ Câu hỏi này sai</button>
                     </div>
                   ) : (
                     <div className="mt-3 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-muted">
-                        Lần trước chọn {m.lastSelectedKey} · {formatDateTime(m.lastWrongAt)}
+                      <span className="min-w-0 text-[11px] text-muted wrap-anywhere">
+                        Lần trước {m.lastText ? `trả lời “${m.lastText.length > 60 ? `${m.lastText.slice(0, 60)}…` : m.lastText}”` : `chọn ${m.lastSelectedKey}`} · {formatDateTime(m.lastWrongAt)}
                       </span>
-                      <button className="btn-primary px-3 py-1.5" disabled={!selected[m.questionId]} onClick={() => check(m)}>
-                        Kiểm tra
+                      <button className="btn-primary px-3 py-1.5" disabled={!selected[m.questionId]?.trim() || !!checking} onClick={() => check(m)}>
+                        {checking === m.questionId ? "Đang chấm..." : "Kiểm tra"}
                       </button>
                     </div>
                   )}

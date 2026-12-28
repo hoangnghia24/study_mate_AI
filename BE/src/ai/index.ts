@@ -3,6 +3,7 @@
  * Gọi Ollama local qua HTTP với structured output (format = JSON schema).
  */
 import { config } from "../config.js";
+import { avoidText, cleanTopic, type QuizFocus, topicRule, topicSchema } from "./topics.js";
 
 export type AiErrorCode = "AI_INVALID_OUTPUT" | "AI_UNAVAILABLE" | "AI_TIMEOUT";
 
@@ -12,10 +13,20 @@ export class AiError extends Error {
   }
 }
 
+/** choice: trắc nghiệm 4 lựa chọn; truefalse: đúng/sai; fill: điền từ; short: trả lời ngắn. */
+export const QUESTION_TYPES = ["choice", "truefalse", "fill", "short"] as const;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+
 export type QuizQuestion = {
+  /** Không có = trắc nghiệm. */
+  type?: QuestionType;
+  topic?: string;
   question: string;
   options: { key: string; text: string }[];
-  correctKey: string;
+  /** Chỉ có ở câu chọn đáp án (choice, truefalse). */
+  correctKey?: string;
+  /** Chỉ có ở câu gõ chữ (fill, short): đáp án mẫu đứng đầu, sau đó là các cách viết khác được chấp nhận. */
+  acceptedAnswers?: string[];
   explanation: string;
 };
 
@@ -24,7 +35,7 @@ const KEYS = ["A", "B", "C", "D"];
 /** Mỗi lần gọi AI cho PDF được chờ lâu hơn (chạy nền, không giữ request của trình duyệt). */
 const PDF_TIMEOUT_MS = 300_000;
 /** Mỗi lượt tạo tối đa 10 câu quiz có thể mất hơn 1 phút trên máy yếu. */
-const QUIZ_TIMEOUT_MS = 180_000;
+export const QUIZ_TIMEOUT_MS = 180_000;
 
 const summarySchema = {
   type: "object",
@@ -40,7 +51,7 @@ export const QUIZ_MAX_QUESTIONS = 100;
 /** Mỗi lần gọi AI tạo tối đa 10 câu: quiz dài được tạo thành nhiều lượt để JSON không bị cắt. */
 export const QUIZ_BATCH = 10;
 
-const quizSchema = (count: number) => ({
+const quizSchema = (count: number, focus?: QuizFocus) => ({
   type: "object",
   properties: {
     questions: {
@@ -50,6 +61,7 @@ const quizSchema = (count: number) => ({
       items: {
         type: "object",
         properties: {
+          topic: topicSchema(focus),
           question: { type: "string" },
           options: {
             type: "array",
@@ -64,7 +76,7 @@ const quizSchema = (count: number) => ({
           correctKey: { type: "string", enum: KEYS },
           explanation: { type: "string" },
         },
-        required: ["question", "options", "correctKey", "explanation"],
+        required: ["topic", "question", "options", "correctKey", "explanation"],
       },
     },
   },
@@ -102,7 +114,7 @@ async function ollamaPost(path: string, model: string, body: object, timeoutMs: 
   return response.json();
 }
 
-async function callOllama(
+export async function callOllama(
   system: string,
   content: string,
   format: object,
@@ -135,7 +147,7 @@ async function callOllama(
 }
 
 /** Gọi AI, kiểm tra kết quả; sai định dạng thì thử lại 1 lần (mục 7.4). */
-async function withRetry<T>(run: () => Promise<unknown>, validate: (raw: unknown) => T | null): Promise<T> {
+export async function withRetry<T>(run: () => Promise<unknown>, validate: (raw: unknown) => T | null): Promise<T> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = validate(await run());
     if (result) return result;
@@ -143,7 +155,7 @@ async function withRetry<T>(run: () => Promise<unknown>, validate: (raw: unknown
   throw new AiError("AI_INVALID_OUTPUT", "Mô hình trả về sai định dạng sau khi thử lại.");
 }
 
-const isText = (value: unknown): value is string =>
+export const isText = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 
 export function validateSummary(raw: unknown): string[] | null {
@@ -157,7 +169,7 @@ export function validateSummary(raw: unknown): string[] | null {
  * Kiểm tra quiz: cần ít nhất `count` câu hợp lệ (thừa thì lấy `count` câu đầu),
  * mỗi câu 4 lựa chọn A–D, không trùng câu hỏi.
  */
-export function validateQuiz(raw: unknown, count = 5): QuizQuestion[] | null {
+export function validateQuiz(raw: unknown, count = 5, focus?: QuizFocus): QuizQuestion[] | null {
   const questions = (raw as { questions?: unknown })?.questions;
   if (!Array.isArray(questions) || questions.length < count) return null;
   const picked = (questions as QuizQuestion[]).slice(0, count);
@@ -168,21 +180,25 @@ export function validateQuiz(raw: unknown, count = 5): QuizQuestion[] | null {
     if (!Array.isArray(q.options) || q.options.length !== 4) return null;
     const keys = q.options.map((o) => o?.key).join("");
     if (keys !== "ABCD" || !q.options.every((o) => isText(o.text))) return null;
-    if (!KEYS.includes(q.correctKey) || !isText(q.explanation)) return null;
+    if (!KEYS.includes(q.correctKey ?? "") || !isText(q.explanation)) return null;
   }
-  return picked;
+  return picked.map((q) => ({ ...q, type: "choice", topic: cleanTopic(q.topic, focus) }));
 }
 
 /** Ghi chú tới 20.000 ký tự: cần ngữ cảnh lớn hơn mặc định 4096 token của Ollama, nếu không JSON bị cắt. */
-const NOTE_CTX = 16384;
+export const NOTE_CTX = 16384;
 
 /**
  * Model hay trả lời tiếng Việt cho ghi chú tiếng Anh vì prompt viết bằng tiếng Việt (AI-06).
  * Nên đoán ngôn ngữ bằng code: nhiều chữ có dấu tiếng Việt thì là tiếng Việt, ngược lại là tiếng Anh.
  */
-export function languageRule(text: string): string {
+export function isVietnamese(text: string): boolean {
   const vietnamese = text.match(/[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/gi) ?? [];
-  return vietnamese.length > text.length / 50
+  return vietnamese.length > text.length / 50;
+}
+
+export function languageRule(text: string): string {
+  return isVietnamese(text)
     ? "Viết toàn bộ bằng tiếng Việt."
     : "The text is in English: write every field of the JSON in English, not Vietnamese.";
 }
@@ -245,6 +261,7 @@ export async function generateQuiz(
   count = 5,
   onProgress?: (done: number) => void,
   allowFewer = false,
+  focus: QuizFocus = {},
 ) {
   const questions: QuizQuestion[] = [];
   const seen = new Set<string>();
@@ -252,28 +269,28 @@ export async function generateQuiz(
   const maxRounds = Math.ceil(count / QUIZ_BATCH) + 3;
   // Số lượt liên tiếp gần như không thêm được câu mới (AI đã hết ý để hỏi).
   let staleRounds = 0;
-  const sections = splitForQuiz(content, Math.ceil(count / QUIZ_BATCH));
+  // Quiz theo phần yếu cần cả ghi chú vì không biết chủ đề nằm ở đoạn nào.
+  const sections = focus.topics?.length ? [content] : splitForQuiz(content, Math.ceil(count / QUIZ_BATCH));
   for (let round = 0; round < maxRounds && questions.length < count && staleRounds < 2; round++) {
     const need = Math.min(QUIZ_BATCH, count - questions.length);
-    const avoid = questions.length
-      ? "\n\nCác câu hỏi đã có, KHÔNG được hỏi lại hoặc hỏi ý tương tự:\n" + questions.map((q) => `- ${q.question.slice(0, 120)}`).join("\n")
-      : "";
+    const avoid = avoidText(questions.map((q) => q.question), focus);
     const batch = await withRetry(
       () =>
         callOllama(
           `Bạn tạo đúng ${need} câu hỏi trắc nghiệm từ ghi chú học tập. Chỉ dùng nội dung ghi chú. ` +
-            "Câu hỏi bao quát nhiều phần khác nhau của ghi chú. " +
+            (focus.topics?.length ? "" : "Câu hỏi bao quát nhiều phần khác nhau của ghi chú. ") +
+            topicRule(focus) +
             "Mỗi câu có đúng 4 lựa chọn với key A, B, C, D và chỉ đúng một lựa chọn đúng; correctKey là key của lựa chọn đó. " +
             "Không dùng câu hỏi phủ định dạng \"KHÔNG\" hay \"NOT\". " +
             "Phương án sai hợp lý nhưng rõ ràng sai. Không lộ đáp án trong câu hỏi, không trùng câu hỏi. " +
             "explanation dài 1-2 câu, giải thích bằng nội dung, không nhắc tới chữ cái A, B, C, D. " +
             languageRule(content),
           sections[round % sections.length] + avoid,
-          quizSchema(need),
+          quizSchema(need, focus),
           NOTE_CTX,
           QUIZ_TIMEOUT_MS,
         ),
-      (raw) => validateQuiz(raw, need),
+      (raw) => validateQuiz(raw, need, focus),
     );
     const before = questions.length;
     for (const q of batch) {

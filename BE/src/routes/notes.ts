@@ -3,7 +3,9 @@ import { isValidObjectId, type Types } from "mongoose";
 import multer from "multer";
 import { open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { generateQuiz, QUIZ_BATCH, QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS, summarizeNote } from "../ai/index.js";
+import { generateQuiz, QUESTION_TYPES, type QuestionType, QUIZ_BATCH, QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS, summarizeNote } from "../ai/index.js";
+import { generateMixedQuiz } from "../ai/questionTypes.js";
+import { quizFocus } from "../quiz/weakTopics.js";
 import { getQuizJob, startQuizJob } from "../quiz/quizJob.js";
 import { config } from "../config.js";
 import { Note } from "../models/Note.js";
@@ -330,23 +332,40 @@ notesRouter.get("/quiz-jobs/:jobId", async (req, res) => {
   res.json({ data: job });
 });
 
-/** Tạo quiz: body {count} = số câu (mặc định 5, tối đa QUIZ_MAX_QUESTIONS). Người được chia sẻ cũng tạo được. */
+/** Dạng câu hỏi người học chọn, bỏ trùng; không gửi thì chỉ có trắc nghiệm. */
+function parseTypes(raw: unknown): QuestionType[] {
+  if (raw === undefined) return ["choice"];
+  const types = Array.isArray(raw) ? QUESTION_TYPES.filter((t) => raw.includes(t)) : [];
+  if (!types.length || !(raw as unknown[]).every((t) => QUESTION_TYPES.includes(t as QuestionType))) {
+    throw validationError({ types: "Hãy chọn ít nhất một dạng câu hỏi hợp lệ." });
+  }
+  return types;
+}
+
+/**
+ * Tạo quiz: body {count, types, topics}. count = số câu (mặc định 5, tối đa QUIZ_MAX_QUESTIONS); types = các dạng câu hỏi;
+ * topics = chỉ hỏi về các chủ đề này (quiz theo phần yếu). Người được chia sẻ cũng tạo được.
+ */
 notesRouter.post("/:id/quizzes", aiRateLimit, async (req, res) => {
   const raw = req.body?.count ?? 5;
   const count = Number(raw);
   if (!Number.isInteger(count) || count < QUIZ_MIN_QUESTIONS || count > QUIZ_MAX_QUESTIONS) {
     throw validationError({ count: `Số câu hỏi phải từ ${QUIZ_MIN_QUESTIONS} đến ${QUIZ_MAX_QUESTIONS}.` });
   }
+  const types = parseTypes(req.body?.types);
   const note = await findReadableNote(String(req.params.id), req.user!._id);
   assertLongEnough(note);
-  // Quiz lớn mất vài phút: chạy nền, trả 202 kèm job để frontend hỏi tiến độ (giống nhập PDF).
-  if (count > QUIZ_BATCH) {
-    const job = startQuizJob({ ownerId: String(req.user!._id), noteId: String(note._id), noteTitle: note.title, content: noteText(note.content), count });
+  const focus = await quizFocus(req.user!._id, note._id, req.body?.topics);
+  const content = noteText(note.content);
+  // Quiz lớn hoặc nhiều dạng câu mất vài phút: chạy nền, trả 202 kèm job để frontend hỏi tiến độ (giống nhập PDF).
+  if (count > QUIZ_BATCH || types.length > 1) {
+    const job = startQuizJob({ ownerId: String(req.user!._id), noteId: String(note._id), noteTitle: note.title, content, count, types, focus });
     res.status(202).json({ data: job });
     return;
   }
-  const { questions, model } = await generateQuiz(noteText(note.content), count);
+  const { questions, model } =
+    types[0] === "choice" ? await generateQuiz(content, count, undefined, false, focus) : await generateMixedQuiz(content, count, types, focus);
   await assertNoteStillExists(note._id);
-  const quiz = await Quiz.create({ note: note._id, owner: req.user!._id, questions, model });
+  const quiz = await Quiz.create({ note: note._id, owner: req.user!._id, questions, model, focusTopics: focus.topics });
   res.status(201).json({ data: publicQuiz(quiz) });
 });

@@ -83,11 +83,16 @@ export default function ExamPage() {
   if (exam.submittedAt) {
     const results: QuestionResult[] = exam.questions.map((q) => ({
       questionId: q.id,
+      type: q.type,
       question: q.question,
       options: q.options,
       noteTitle: q.noteTitle,
       selectedKey: q.selectedKey ?? null,
-      correctKey: q.correctKey!,
+      correctKey: q.correctKey ?? null,
+      text: q.text ?? null,
+      acceptedAnswers: q.acceptedAnswers ?? [],
+      gradedBy: q.gradedBy ?? null,
+      feedback: q.feedback ?? "",
       isCorrect: q.isCorrect!,
       explanation: q.explanation ?? "",
     }));
@@ -100,12 +105,12 @@ export default function ExamPage() {
           </div>
           <Link href="/exams" className="btn-primary">Thi bài khác</Link>
         </div>
-        <QuizResults score={exam.score ?? 0} total={exam.total} results={results} />
+        <QuizResults score={exam.score ?? 0} total={exam.total} results={results} regradePath={(questionId) => `/exams/${id}/questions/${questionId}`} />
       </div>
     );
   }
 
-  const missing = exam.questions.filter((q) => !answers[q.id]).length;
+  const missing = exam.questions.filter((q) => !answers[q.id]?.trim()).length;
   return (
     <div>
       <div className="mb-6 flex items-start justify-between gap-4">
@@ -140,7 +145,7 @@ export default function ExamPage() {
             if (!missing || timeUp || confirm(`Bạn còn ${missing} câu bỏ trống. Vẫn nộp bài?`)) void submit();
           }}
         >
-          {submitting ? "Đang chấm..." : "✓ Nộp bài thi"}
+          {submitting ? (exam.questions.some((q) => q.type === "short") ? "AI đang chấm..." : "Đang chấm...") : "✓ Nộp bài thi"}
         </button>
       </QuestionRunner>
     </div>

@@ -3,6 +3,7 @@ import { isValidObjectId, type Types } from "mongoose";
 import { Exam } from "../models/Exam.js";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
+import { gradeAnswers, parseAnswer, storedCorrect } from "../quiz/grade.js";
 import { ApiError, assertObjectId, notFound, validationError } from "../utils/http.js";
 
 /** Thi thử có đếm giờ: trộn câu từ các quiz đã tạo của nhiều ghi chú, không gọi AI. */
@@ -63,12 +64,17 @@ function examJson(exam: ExamDoc) {
     questions: exam.questions.map((q) => ({
       id: String(q._id),
       noteTitle: q.noteTitle,
+      type: q.type,
       question: q.question,
       options: q.options.map((o) => ({ key: o.key, text: o.text })),
       ...(done && {
         selectedKey: q.selectedKey ?? null,
-        correctKey: q.correctKey,
-        isCorrect: q.selectedKey === q.correctKey,
+        correctKey: q.correctKey ?? null,
+        text: q.text ?? null,
+        acceptedAnswers: q.acceptedAnswers ?? [],
+        gradedBy: q.gradedBy ?? null,
+        feedback: q.feedback ?? "",
+        isCorrect: storedCorrect(q, q),
         explanation: q.explanation,
       }),
     })),
@@ -117,9 +123,11 @@ examsRouter.post("/", async (req, res) => {
   const all = pool.flatMap((n) =>
     n.questions.map((q) => ({
       noteTitle: n.title,
+      type: q.type ?? "choice",
       question: q.question,
       options: q.options,
       correctKey: q.correctKey,
+      acceptedAnswers: q.acceptedAnswers,
       explanation: q.explanation,
     })),
   );
@@ -140,21 +148,21 @@ examsRouter.get("/:id", async (req, res) => {
   res.json({ data: examJson(await findExam(String(req.params.id), req.user!._id)) });
 });
 
-/** Nộp bài: {answers: {questionId: "A"}}, câu bỏ trống tính là sai. */
+/** Nộp bài: {answers: {questionId: "A" hoặc chữ đã gõ}}, câu bỏ trống tính là sai. */
 examsRouter.post("/:id/submit", async (req, res) => {
   const exam = await findExam(String(req.params.id), req.user!._id);
   const submitted = new ApiError(409, "EXAM_SUBMITTED", "Bài thi này đã nộp rồi.");
   if (exam.submittedAt) throw submitted;
   const answers = (req.body?.answers ?? {}) as Record<string, unknown>;
-  for (const q of exam.questions) {
-    const key = answers[String(q._id)];
-    if (key === undefined || key === null) continue;
-    if (typeof key !== "string" || !["A", "B", "C", "D"].includes(key)) {
-      throw validationError({ answers: "Đáp án phải là A, B, C hoặc D." });
-    }
-    q.selectedKey = key;
-  }
+  // Giờ nộp tính trước khi AI chấm, vì chấm câu trả lời ngắn có thể mất vài chục giây.
   const now = new Date();
+  const items = exam.questions.map((question) => {
+    const value = answers[String(question._id)];
+    const blank = value === undefined || value === null || (typeof value === "string" && !value.trim());
+    return { question, answer: blank ? null : parseAnswer(question, { selectedKey: value, text: value }) };
+  });
+  const graded = await gradeAnswers(items);
+  graded.forEach((result, i) => exam.questions[i].set(result));
   const saved = await Exam.findOneAndUpdate(
     // Hai tab nộp cùng lúc thì chỉ lần đầu được tính.
     { _id: exam._id, submittedAt: null },
@@ -162,12 +170,28 @@ examsRouter.post("/:id/submit", async (req, res) => {
       questions: exam.questions,
       submittedAt: now,
       late: now.getTime() > exam.endsAt.getTime() + GRACE_MS,
-      score: exam.questions.filter((q) => q.selectedKey === q.correctKey).length,
+      score: graded.filter((g) => g.isCorrect).length,
     },
     { returnDocument: "after" },
   );
   if (!saved) throw submitted;
   res.json({ data: examJson(saved) });
+});
+
+/** Người học tự chấm lại câu gõ chữ của bài đã nộp: {isCorrect}. */
+examsRouter.patch("/:id/questions/:questionId", async (req, res) => {
+  const exam = await findExam(String(req.params.id), req.user!._id);
+  const isCorrect: unknown = req.body?.isCorrect;
+  if (typeof isCorrect !== "boolean") throw validationError({ isCorrect: "isCorrect phải là true hoặc false." });
+  const question = exam.questions.find((q) => String(q._id) === req.params.questionId);
+  if (!exam.submittedAt || !question) throw notFound("question");
+  if (typeof question.text !== "string") {
+    throw new ApiError(409, "NOT_SELF_GRADED", "Chỉ tự chấm lại được câu điền từ và trả lời ngắn.");
+  }
+  question.set({ isCorrect, gradedBy: "self" });
+  exam.score = exam.questions.filter((q) => storedCorrect(q, q)).length;
+  await exam.save();
+  res.json({ data: { questionId: String(question._id), isCorrect, gradedBy: "self", score: exam.score } });
 });
 
 examsRouter.delete("/:id", async (req, res) => {

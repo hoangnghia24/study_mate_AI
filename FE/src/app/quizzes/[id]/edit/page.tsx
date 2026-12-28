@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { ExportMenu } from "@/components/ExportMenu";
 import { useToast } from "@/components/ToastProvider";
-import { api, ApiError, errorText, FullQuestion, Note } from "@/lib/api";
+import { api, ApiError, errorText, FullQuestion, isTextType, Note, TYPE_NAME } from "@/lib/api";
 import { quizHtml } from "@/lib/exportFile";
 
 type QuizDetail = { quizId: string; noteId: string; questions: FullQuestion[] };
@@ -20,6 +20,8 @@ function QuestionForm({ quizId, question, onSaved, onCancel }: {
   const [text, setText] = useState(question.question);
   const [options, setOptions] = useState(() => Object.fromEntries(question.options.map((o) => [o.key, o.text])));
   const [correctKey, setCorrectKey] = useState(question.correctKey);
+  // Mỗi dòng một đáp án được chấp nhận.
+  const [accepted, setAccepted] = useState(question.acceptedAnswers.join("\n"));
   const [explanation, setExplanation] = useState(question.explanation);
   const [error, setError] = useState("");
 
@@ -27,7 +29,10 @@ function QuestionForm({ quizId, question, onSaved, onCancel }: {
     event.preventDefault();
     setError("");
     try {
-      const body = { question: text, options, correctKey, explanation };
+      const answer = isTextType(question.type)
+        ? { acceptedAnswers: question.type === "short" ? [accepted] : accepted.split("\n").filter((line) => line.trim()) }
+        : { options, correctKey };
+      const body = { question: text, explanation, ...answer };
       onSaved((await api<FullQuestion>(`/quizzes/${quizId}/questions/${question.id}`, { method: "PATCH", body })).data);
     } catch (e) {
       setError(e instanceof ApiError && e.details ? Object.values(e.details).join(" ") : errorText(e));
@@ -37,19 +42,25 @@ function QuestionForm({ quizId, question, onSaved, onCancel }: {
   return (
     <form onSubmit={submit} className="mt-3 space-y-3">
       <label className="block text-xs font-semibold">
-        Câu hỏi
+        {question.type === "truefalse" ? "Câu khẳng định" : question.type === "fill" ? "Câu có một chỗ trống, viết là _____" : "Câu hỏi"}
         <textarea className="input mt-1 font-normal" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
-      <fieldset className="space-y-2">
+      {isTextType(question.type) && (
+        <label className="block text-xs font-semibold">
+          {question.type === "fill" ? "Đáp án (mỗi dòng một cách viết được chấp nhận)" : "Đáp án mẫu"}
+          <textarea className="input mt-1 font-normal" rows={3} value={accepted} onChange={(e) => setAccepted(e.target.value)} />
+        </label>
+      )}
+      {!isTextType(question.type) && <fieldset className="space-y-2">
         <legend className="mb-1 text-xs font-semibold">Phương án (chọn ô tròn ở đáp án đúng)</legend>
-        {["A", "B", "C", "D"].map((key) => (
+        {question.options.map(({ key }) => (
           <div key={key} className="flex items-center gap-2 text-sm">
             <input type="radio" name={`correct-${question.id}`} checked={correctKey === key} onChange={() => setCorrectKey(key)} aria-label={`Đáp án đúng là ${key}`} />
             <span className="font-semibold">{key}.</span>
-            <input className="input" maxLength={500} value={options[key] ?? ""} onChange={(e) => setOptions({ ...options, [key]: e.target.value })} aria-label={`Phương án ${key}`} />
+            <input className="input" disabled={question.type === "truefalse"} maxLength={500} value={options[key] ?? ""} onChange={(e) => setOptions({ ...options, [key]: e.target.value })} aria-label={`Phương án ${key}`} />
           </div>
         ))}
-      </fieldset>
+      </fieldset>}
       <label className="block text-xs font-semibold">
         Giải thích
         <textarea className="input mt-1 font-normal" rows={2} maxLength={2000} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
@@ -146,7 +157,7 @@ export default function EditQuizPage() {
         {quiz.questions.map((q, i) => (
           <li key={q.id} className={`card p-5 ${q.flagged ? "border-amber-300 bg-amber-50/40" : ""}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="badge bg-canvas text-muted">Câu {i + 1}{q.flagged && " · ⚑ đã báo sai"}</span>
+              <span className="badge bg-canvas text-muted">Câu {i + 1} · {TYPE_NAME[q.type]}{q.topic && ` · ${q.topic}`}{q.flagged && " · ⚑ đã báo sai"}</span>
               <div className="flex gap-3 text-xs">
                 <button onClick={() => flag(q)} className="text-muted hover:text-warning">{q.flagged ? "Bỏ báo sai" : "⚑ Báo sai"}</button>
                 <button onClick={() => setEditing(editing === q.id ? "" : q.id)} className="font-semibold text-primary">✎ Sửa</button>
@@ -174,6 +185,7 @@ export default function EditQuizPage() {
                     </li>
                   ))}
                 </ul>
+                {isTextType(q.type) && <p className="mt-2 text-sm font-medium text-success wrap-anywhere">✓ {q.acceptedAnswers.join(" / ")}</p>}
                 {q.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere">{q.explanation}</p>}
               </>
             )}

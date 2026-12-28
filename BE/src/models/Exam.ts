@@ -1,4 +1,5 @@
 import { model, Schema } from "mongoose";
+import { typedAnswerFields } from "../quiz/answerFields.js";
 
 /** Bài thi thử: trộn câu từ các quiz đã có. Câu hỏi được chép lại nên sửa/xóa quiz gốc không ảnh hưởng bài thi. */
 const examSchema = new Schema({
@@ -6,12 +7,18 @@ const examSchema = new Schema({
   questions: [
     {
       noteTitle: String,
+      // "type" là từ khóa của Mongoose nên phải khai báo dạng này.
+      type: { type: String, default: "choice" },
       question: String,
       options: [{ _id: false, key: String, text: String }],
       correctKey: String,
+      acceptedAnswers: { type: [String], default: undefined },
       explanation: String,
       // null nếu người học bỏ trống.
       selectedKey: { type: String, default: null },
+      ...typedAnswerFields,
+      // Không có ở bài nộp trước khi có câu gõ chữ: so selectedKey với correctKey.
+      isCorrect: Boolean,
     },
   ],
   minutes: { type: Number, required: true },

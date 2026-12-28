@@ -1,21 +1,23 @@
 "use client";
 
 import { ReactNode } from "react";
-import type { QuizOption } from "@/lib/api";
+import { isTextType, TYPE_NAME, type QuestionType, type QuizOption } from "@/lib/api";
+import { AnswerInput } from "./AnswerInput";
 
-/** Màn hình chọn đáp án từng câu, dùng chung cho quiz và thi thử. `children` là phần nộp bài. */
+/** Màn hình trả lời từng câu, dùng chung cho quiz và thi thử. `children` là phần nộp bài. */
 export function QuestionRunner({ questions, answers, current, onAnswer, onMove, children }: {
-  questions: { id: string; question: string; options: QuizOption[] }[];
+  questions: { id: string; type: QuestionType; question: string; options: QuizOption[] }[];
+  /** Khóa đáp án đã chọn, hoặc chữ đã gõ. */
   answers: Record<string, string>;
   current: number;
-  onAnswer: (questionId: string, key: string) => void;
+  onAnswer: (questionId: string, answer: string) => void;
   onMove: (index: number) => void;
   children: ReactNode;
 }) {
   // Câu có thể vừa bị xóa khỏi quiz nên vị trí đã lưu có thể vượt quá danh sách.
   const index = Math.min(current, questions.length - 1);
   const question = questions[index];
-  const answered = questions.filter((q) => answers[q.id]).length;
+  const answered = questions.filter((q) => answers[q.id]?.trim()).length;
 
   return (
     <>
@@ -31,8 +33,17 @@ export function QuestionRunner({ questions, answers, current, onAnswer, onMove, 
 
       <div className="grid gap-6 lg:grid-cols-[1fr_260px]">
         <div className="card min-w-0 p-6">
-          <span className="badge bg-canvas text-muted">Câu {index + 1} / {questions.length}</span>
+          <span className="badge bg-canvas text-muted">Câu {index + 1} / {questions.length} · {TYPE_NAME[question.type]}</span>
           <p className="mb-5 mt-3 text-lg font-semibold wrap-anywhere">{question.question}</p>
+          {isTextType(question.type) && (
+            <AnswerInput
+              key={question.id}
+              type={question.type}
+              value={answers[question.id] ?? ""}
+              onChange={(text) => onAnswer(question.id, text)}
+              onEnter={() => index < questions.length - 1 && onMove(index + 1)}
+            />
+          )}
           <div className="space-y-3">
             {question.options.map((option) => {
               const selected = answers[question.id] === option.key;
@@ -63,9 +74,9 @@ export function QuestionRunner({ questions, answers, current, onAnswer, onMove, 
               <button
                 key={q.id}
                 onClick={() => onMove(i)}
-                aria-label={`Câu ${i + 1}${answers[q.id] ? ", đã trả lời" : ""}`}
+                aria-label={`Câu ${i + 1}${answers[q.id]?.trim() ? ", đã trả lời" : ""}`}
                 className={`h-9 w-9 rounded-lg text-sm font-semibold ${
-                  answers[q.id] ? "bg-primary text-white" : "border border-line"
+                  answers[q.id]?.trim() ? "bg-primary text-white" : "border border-line"
                 } ${i === index ? "ring-2 ring-primary ring-offset-2" : ""}`}
               >
                 {i + 1}
