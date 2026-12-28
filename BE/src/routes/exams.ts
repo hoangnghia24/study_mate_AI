@@ -70,6 +70,8 @@ function examJson(exam: ExamDoc) {
         correctKey: q.correctKey,
         isCorrect: q.selectedKey === q.correctKey,
         explanation: q.explanation,
+        quote: q.quote,
+        noteId: q.noteId,
       }),
     })),
   };
@@ -121,6 +123,8 @@ examsRouter.post("/", async (req, res) => {
       options: q.options,
       correctKey: q.correctKey,
       explanation: q.explanation,
+      quote: q.quote,
+      noteId: n.noteId,
     })),
   );
   if (!all.length) throw validationError({ noteIds: "Các ghi chú đã chọn chưa có câu hỏi quiz nào." });

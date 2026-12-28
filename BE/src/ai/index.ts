@@ -3,6 +3,7 @@
  * Gọi Ollama local qua HTTP với structured output (format = JSON schema).
  */
 import { config } from "../config.js";
+import { locateQuote } from "./quote.js";
 
 export type AiErrorCode = "AI_INVALID_OUTPUT" | "AI_UNAVAILABLE" | "AI_TIMEOUT";
 
@@ -17,6 +18,8 @@ export type QuizQuestion = {
   options: { key: string; text: string }[];
   correctKey: string;
   explanation: string;
+  /** Câu trong ghi chú chứa đáp án (đã dò thấy trong ghi chú), null nếu không dò thấy. */
+  quote?: string | null;
 };
 
 const KEYS = ["A", "B", "C", "D"];
@@ -50,6 +53,8 @@ const quizSchema = (count: number) => ({
       items: {
         type: "object",
         properties: {
+          // Đứng đầu để AI chọn câu nguồn trước rồi mới đặt câu hỏi về câu đó.
+          quote: { type: "string" },
           question: { type: "string" },
           options: {
             type: "array",
@@ -64,7 +69,7 @@ const quizSchema = (count: number) => ({
           correctKey: { type: "string", enum: KEYS },
           explanation: { type: "string" },
         },
-        required: ["question", "options", "correctKey", "explanation"],
+        required: ["quote", "question", "options", "correctKey", "explanation"],
       },
     },
   },
@@ -239,6 +244,8 @@ export function splitForQuiz(content: string, parts: number): string[] {
  * `onProgress(số câu đã có)` được gọi sau mỗi lượt, để job chạy nền báo tiến độ.
  * `allowFewer`: ghi chú ngắn không đủ ý cho nhiều câu khác nhau (AI hỏi lặp lại), thì dừng sớm và
  * trả về số câu đã có (ít nhất 5) thay vì báo lỗi sau vài phút chờ. Dùng cho quiz lớn chạy nền.
+ * Câu có câu trích dò thấy trong ghi chú được lấy trước. Câu không dò thấy để dự phòng (`unverified`):
+ * AI được gọi thêm một lượt để thay, vẫn thiếu thì dùng câu dự phòng với quote = null để người học biết mà kiểm tra.
  */
 export async function generateQuiz(
   content: string,
@@ -247,22 +254,31 @@ export async function generateQuiz(
   allowFewer = false,
 ) {
   const questions: QuizQuestion[] = [];
+  const unverified: QuizQuestion[] = [];
   const seen = new Set<string>();
+  // Đã đủ câu nhưng còn câu chưa dò thấy câu trích: chỉ gọi thêm một lượt, vì mỗi lượt có thể mất hơn 1 phút.
+  let replaced = false;
   // Thêm vài lượt dự phòng nếu AI trả câu trùng với lượt trước.
   const maxRounds = Math.ceil(count / QUIZ_BATCH) + 3;
   // Số lượt liên tiếp gần như không thêm được câu mới (AI đã hết ý để hỏi).
   let staleRounds = 0;
   const sections = splitForQuiz(content, Math.ceil(count / QUIZ_BATCH));
   for (let round = 0; round < maxRounds && questions.length < count && staleRounds < 2; round++) {
-    const need = Math.min(QUIZ_BATCH, count - questions.length);
-    const avoid = questions.length
-      ? "\n\nCác câu hỏi đã có, KHÔNG được hỏi lại hoặc hỏi ý tương tự:\n" + questions.map((q) => `- ${q.question.slice(0, 120)}`).join("\n")
+    const have = questions.length + unverified.length;
+    if (have >= count) {
+      if (replaced) break;
+      replaced = true;
+    }
+    const need = Math.min(QUIZ_BATCH, count - (have >= count ? questions.length : have));
+    const avoid = have
+      ? "\n\nCác câu hỏi đã có, KHÔNG được hỏi lại hoặc hỏi ý tương tự:\n" + [...questions, ...unverified].map((q) => `- ${q.question.slice(0, 120)}`).join("\n")
       : "";
     const batch = await withRetry(
       () =>
         callOllama(
           `Bạn tạo đúng ${need} câu hỏi trắc nghiệm từ ghi chú học tập. Chỉ dùng nội dung ghi chú. ` +
             "Câu hỏi bao quát nhiều phần khác nhau của ghi chú. " +
+            "Với mỗi câu, trước hết chép nguyên văn vào quote một câu trong ghi chú (không sửa chữ, không dịch; nếu là bảng thì chép cả hàng có số liệu), rồi đặt câu hỏi mà câu đó trả lời được. " +
             "Mỗi câu có đúng 4 lựa chọn với key A, B, C, D và chỉ đúng một lựa chọn đúng; correctKey là key của lựa chọn đó. " +
             "Không dùng câu hỏi phủ định dạng \"KHÔNG\" hay \"NOT\". " +
             "Phương án sai hợp lý nhưng rõ ràng sai. Không lộ đáp án trong câu hỏi, không trùng câu hỏi. " +
@@ -274,18 +290,24 @@ export async function generateQuiz(
           QUIZ_TIMEOUT_MS,
         ),
       (raw) => validateQuiz(raw, need),
-    );
-    const before = questions.length;
+    ).catch((error) => {
+      // Lượt gọi thêm bị lỗi thì vẫn trả quiz đang có.
+      if (have >= count) return null;
+      throw error;
+    });
+    if (!batch) break;
     for (const q of batch) {
       const key = q.question.trim().toLowerCase();
-      if (!seen.has(key) && questions.length < count) {
-        seen.add(key);
-        questions.push(q);
-      }
+      if (seen.has(key) || questions.length >= count) continue;
+      seen.add(key);
+      const quote = locateQuote(content, q.quote);
+      (quote ? questions : unverified).push({ ...q, quote });
     }
-    staleRounds = questions.length - before < Math.min(3, need) ? staleRounds + 1 : 0;
-    onProgress?.(questions.length);
+    const added = questions.length + unverified.length - have;
+    staleRounds = added < Math.min(3, need) ? staleRounds + 1 : 0;
+    onProgress?.(Math.min(count, questions.length + unverified.length));
   }
+  questions.push(...unverified.slice(0, count - questions.length));
   if (questions.length < count && !(allowFewer && questions.length >= 5)) {
     throw new AiError("AI_INVALID_OUTPUT", "AI không tạo đủ câu hỏi khác nhau. Hãy giảm số câu hoặc thử lại.");
   }
@@ -453,14 +475,37 @@ export async function generateFlashcards(content: string, count = FLASHCARD_COUN
 
 const answerSchema = {
   type: "object",
-  properties: { answer: { type: "string" }, found: { type: "boolean" } },
-  required: ["answer", "found"],
+  properties: {
+    quotes: { type: "array", items: { type: "string" }, maxItems: 3 },
+    answer: { type: "string" },
+    found: { type: "boolean" },
+  },
+  required: ["quotes", "answer", "found"],
 };
 
 export function validateAnswer(raw: unknown): { answer: string; found: boolean } | null {
   const { answer, found } = (raw ?? {}) as { answer?: unknown; found?: unknown };
   if (!isText(answer) || typeof found !== "boolean") return null;
   return { answer: answer.trim().slice(0, 2000), found };
+}
+
+const QUOTE_RULE =
+  "Trước hết chép nguyên văn vào quotes câu trong ghi chú trực tiếp chứa câu trả lời (thường 1 câu, tối đa 3, không sửa chữ, không dịch; " +
+  "nếu là bảng thì chép cả hàng có số liệu), rồi mới viết answer. ";
+
+/** Các câu trích có thật trong ghi chú, bỏ câu trùng. `texts` là chữ của từng ghi chú, `note` là vị trí trong đó. */
+export function locateQuotes(texts: string[], raw: unknown): { note: number; text: string }[] {
+  const quotes = (raw as { quotes?: unknown } | null)?.quotes;
+  const result: { note: number; text: string }[] = [];
+  for (const quote of Array.isArray(quotes) ? quotes.slice(0, 3) : []) {
+    for (let note = 0; note < texts.length; note++) {
+      const text = locateQuote(texts[note], quote);
+      if (!text) continue;
+      if (!result.some((r) => r.text === text)) result.push({ note, text });
+      break;
+    }
+  }
+  return result;
 }
 
 /**
@@ -472,14 +517,19 @@ export async function answerQuestion(content: string, question: string) {
     () =>
       callOllama(
         "Bạn là trợ lý học tập. Trả lời câu hỏi của người học CHỈ dựa vào ghi chú được cung cấp, không dùng kiến thức ngoài. " +
-          "Trả về JSON {\"answer\": \"...\", \"found\": true/false}. answer ngắn gọn, rõ ràng, tối đa 5 câu. " +
-          "Nếu ghi chú không có thông tin để trả lời thì found = false và answer nói rằng ghi chú không đề cập nội dung này. " +
+          "Trả về JSON {\"quotes\": [\"...\"], \"answer\": \"...\", \"found\": true/false}. " +
+          QUOTE_RULE +
+          "answer ngắn gọn, rõ ràng, tối đa 5 câu. " +
+          "Nếu ghi chú không có thông tin để trả lời thì quotes = [], found = false và answer nói rằng ghi chú không đề cập nội dung này. " +
           languageRule(question + "\n" + content),
         `GHI CHÚ:\n${content}\n\nCÂU HỎI: ${question}`,
         answerSchema,
         NOTE_CTX,
       ),
-    validateAnswer,
+    (raw) => {
+      const answer = validateAnswer(raw);
+      return answer && { ...answer, quotes: answer.found ? locateQuotes([content], raw).map((q) => q.text) : [] };
+    },
   );
   return { ...result, model: config.ollamaModel };
 }
@@ -506,16 +556,20 @@ const subjectAnswerSchema = {
   required: ["answer", "found", "notes"],
 };
 
-/** Trả lời dựa trên các đoạn lấy từ nhiều ghi chú; `notes` là số thứ tự các ghi chú AI đã dùng. */
+/**
+ * Trả lời dựa trên các đoạn lấy từ nhiều ghi chú; `notes` là số thứ tự các ghi chú AI đã dùng,
+ * kể cả ghi chú có câu được trích mà AI quên kể tên.
+ */
 export async function answerFromNotes(notes: { title: string; text: string }[], question: string) {
   const content = notes.map((n, i) => `[GHI CHÚ ${i + 1}: ${n.title}]\n${n.text}`).join("\n\n");
   const result = await withRetry(
     () =>
       callOllama(
         "Bạn là trợ lý học tập. Trả lời câu hỏi của người học CHỈ dựa vào các đoạn trích từ nhiều ghi chú được đánh số, " +
-          "không dùng kiến thức ngoài. Trả về JSON {\"answer\": \"...\", \"found\": true/false, \"notes\": [số]}. " +
+          "không dùng kiến thức ngoài. Trả về JSON {\"quotes\": [\"...\"], \"answer\": \"...\", \"found\": true/false, \"notes\": [số]}. " +
+          QUOTE_RULE +
           "answer rõ ràng, tối đa 8 câu. notes là số thứ tự các ghi chú có thông tin bạn đã dùng. " +
-          "Nếu các đoạn không có thông tin để trả lời thì found = false, notes = [] và answer nói rằng các ghi chú không đề cập nội dung này. " +
+          "Nếu các đoạn không có thông tin để trả lời thì quotes = [], found = false, notes = [] và answer nói rằng các ghi chú không đề cập nội dung này. " +
           languageRule(question + "\n" + content),
         `${content}\n\nCÂU HỎI: ${question}`,
         subjectAnswerSchema,
@@ -524,8 +578,10 @@ export async function answerFromNotes(notes: { title: string; text: string }[], 
     (raw) => {
       const answer = validateAnswer(raw);
       if (!answer) return null;
-      const used = (raw as { notes?: unknown }).notes;
-      return { ...answer, notes: Array.isArray(used) ? notes.map((_, i) => i).filter((i) => used.includes(i + 1)) : [] };
+      const named = (raw as { notes?: unknown }).notes;
+      const quotes = answer.found ? locateQuotes(notes.map((n) => n.text), raw) : [];
+      const isUsed = (i: number) => (Array.isArray(named) && named.includes(i + 1)) || quotes.some((q) => q.note === i);
+      return { ...answer, quotes, notes: notes.map((_, i) => i).filter(isUsed) };
     },
   );
   return { ...result, model: config.ollamaModel };

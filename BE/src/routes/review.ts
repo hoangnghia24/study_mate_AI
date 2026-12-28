@@ -117,6 +117,6 @@ reviewRouter.post("/mistakes/:questionId", async (req, res) => {
     await quiz.save();
   }
   res.json({
-    data: { questionId, selectedKey, correctKey: question.correctKey, isCorrect, explanation: question.explanation },
+    data: { questionId, selectedKey, correctKey: question.correctKey, isCorrect, explanation: question.explanation, quote: question.quote },
   });
 });

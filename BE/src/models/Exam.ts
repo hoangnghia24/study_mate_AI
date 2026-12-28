@@ -10,6 +10,9 @@ const examSchema = new Schema({
       options: [{ _id: false, key: String, text: String }],
       correctKey: String,
       explanation: String,
+      // Câu trích trong ghi chú gốc (xem Quiz.ts) và ghi chú để mở lại.
+      quote: String,
+      noteId: String,
       // null nếu người học bỏ trống.
       selectedKey: { type: String, default: null },
     },

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FlashcardPanel } from "@/components/FlashcardPanel";
-import { NoteContent } from "@/components/NoteContent";
+import { NoteContent, QuoteFocus } from "@/components/NoteContent";
 import { AskAI } from "@/components/AskAI";
 import { ExportMenu } from "@/components/ExportMenu";
 import { useJobs } from "@/components/JobsProvider";
@@ -48,6 +48,10 @@ export default function NoteDetailPage() {
   const [countText, setCountText] = useState("5");
   const questionCount = Math.min(100, Math.max(1, Math.round(Number(countText)) || 1));
   const [sharing, setSharing] = useState(false);
+  // Câu trích cần cuộn tới: từ link ở trang khác (?quote=) hoặc vừa bấm ở phần hỏi đáp bên dưới.
+  const linkedQuote = useSearchParams().get("quote");
+  const linkedFocus = useMemo(() => (linkedQuote ? { text: linkedQuote } : null), [linkedQuote]);
+  const [clickedFocus, setClickedFocus] = useState<QuoteFocus | null>(null);
 
   useEffect(() => {
     api<Note>(`/notes/${id}`).then((res) => setNote(res.data)).catch((e) => setError(errorText(e)));
@@ -190,13 +194,14 @@ export default function NoteDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-6">
-          <NoteContent content={note.content} />
+          <NoteContent content={note.content} focus={clickedFocus ?? linkedFocus} />
           <AskAI
             path={`/notes/${id}/questions`}
             title="💬 Hỏi AI về ghi chú"
             hint="AI chỉ trả lời dựa trên nội dung ghi chú này, không dùng kiến thức bên ngoài."
             placeholder="Đặt câu hỏi về nội dung ghi chú..."
             suggestions={SUGGESTIONS}
+            onQuote={(text) => setClickedFocus({ text })}
           />
         </div>
 

@@ -17,7 +17,8 @@ export function quizHtml(title: string, questions: FullQuestion[], withAnswers: 
       q.options.map((o) => `<p>${o.key}. ${escapeHtml(o.text)}</p>`).join(""),
   );
   const answers = questions.map(
-    (q, i) => `<p><strong>Câu ${i + 1}: ${q.correctKey}.</strong> ${escapeHtml(q.explanation)}</p>`,
+    (q, i) => `<p><strong>Câu ${i + 1}: ${q.correctKey}.</strong> ${escapeHtml(q.explanation)}</p>` +
+      (q.quote ? `<p><em>Trích ghi chú: “${escapeHtml(q.quote)}”</em></p>` : ""),
   );
   return `<h1>${escapeHtml(title)}</h1>${list.join("")}${withAnswers ? `<h2>Đáp án</h2>${answers.join("")}` : ""}`;
 }

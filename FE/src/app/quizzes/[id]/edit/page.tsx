@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { ExportMenu } from "@/components/ExportMenu";
+import { QuestionQuote } from "@/components/SourceQuote";
 import { useToast } from "@/components/ToastProvider";
 import { api, ApiError, errorText, FullQuestion, Note } from "@/lib/api";
 import { quizHtml } from "@/lib/exportFile";
@@ -175,6 +176,7 @@ export default function EditQuizPage() {
                   ))}
                 </ul>
                 {q.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere">{q.explanation}</p>}
+                <QuestionQuote quote={q.quote} noteId={quiz.noteId} />
               </>
             )}
           </li>

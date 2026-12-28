@@ -8,7 +8,7 @@ export const quizzesRouter = Router();
 
 type QuizDoc = InstanceType<typeof Quiz>;
 
-/** Quiz không kèm correctKey và explanation (mục 2.3). */
+/** Quiz không kèm correctKey, explanation và quote vì lộ đáp án (mục 2.3). */
 export function publicQuiz(quiz: QuizDoc) {
   return {
     id: String(quiz._id),
@@ -85,6 +85,7 @@ quizzesRouter.post("/:id/submit", async (req, res) => {
       correctKey: q.correctKey,
       isCorrect: selectedKey === q.correctKey,
       explanation: q.explanation,
+      quote: q.quote,
     };
   });
   const score = results.filter((r) => r.isCorrect).length;
@@ -118,6 +119,7 @@ quizzesRouter.get("/:id/attempts/:index", async (req, res) => {
       // Lần làm cũ chưa lưu isCorrect thì so với đáp án hiện tại.
       isCorrect: a.isCorrect ?? a.selectedKey === q.correctKey,
       explanation: q.explanation,
+      quote: q.quote,
       // Câu hỏi đã được sửa sau lần làm này nên đáp án có thể khác lúc làm.
       edited: Boolean(q.editedAt && q.editedAt > attempt.submittedAt),
     };
@@ -145,6 +147,7 @@ const fullQuestion = (q: QuestionDoc) => ({
   options: q.options.map((o) => ({ key: o.key, text: o.text })),
   correctKey: q.correctKey,
   explanation: q.explanation,
+  quote: q.quote,
   flagged: q.flagged,
 });
 
@@ -187,6 +190,8 @@ quizzesRouter.patch("/:id/questions/:questionId", async (req, res) => {
       editedAt: new Date(),
       // Đã sửa xong thì không còn bị báo sai.
       flagged: false,
+      // Người học đã tự kiểm tra câu này nên bỏ cảnh báo thiếu câu trích.
+      quote: target.quote ?? undefined,
     });
   } else if (typeof flagged !== "boolean") {
     throw validationError({ flagged: "Cần flagged hoặc nội dung câu hỏi." });

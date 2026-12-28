@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 import { api, errorText, QuestionResult } from "@/lib/api";
+import { QuestionQuote } from "./SourceQuote";
 import { useToast } from "./ToastProvider";
 
 /** Điểm số và giải thích từng câu. Có `quizId` thì cho báo câu sai. */
-export function QuizResults({ score, total, results, quizId, flagged = [] }: {
+export function QuizResults({ score, total, results, quizId, noteId, flagged = [] }: {
   score: number;
   total: number;
   results: QuestionResult[];
   quizId?: string;
+  /** Ghi chú của quiz. Bài thi thử trộn nhiều ghi chú thì mỗi câu tự có noteId. */
+  noteId?: string;
   /** Id các câu đã bị báo sai từ trước. */
   flagged?: string[];
 }) {
@@ -83,6 +86,7 @@ export function QuizResults({ score, total, results, quizId, flagged = [] }: {
               })}
             </ul>
             {r.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere">{r.explanation}</p>}
+            <QuestionQuote quote={r.quote} noteId={r.noteId ?? noteId} />
             {r.edited && <p className="mt-2 text-xs text-warning">Câu này đã được sửa sau lần làm, đáp án có thể khác lúc bạn làm.</p>}
           </div>
         ))}
