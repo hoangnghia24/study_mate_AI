@@ -3,6 +3,7 @@
 import DOMPurify from "dompurify";
 import { useEffect, useMemo, useRef } from "react";
 import { markQuote } from "@/lib/findQuote";
+import { drawMathIn, markMath } from "@/lib/math";
 import { toHtml } from "@/lib/noteHtml";
 
 /** Cấp của một khối có thể thu gọn: tiêu đề 1–4, hoặc 5 cho đoạn chỉ gồm chữ in đậm (như "**Phần 1:**"). */
@@ -59,9 +60,13 @@ function buildHtml(content: string, quote?: string) {
   const clean = DOMPurify.sanitize(toHtml(content), { ADD_ATTR: ["target"] });
   const doc = new DOMParser().parseFromString(`<div>${clean}</div>`, "text/html");
   const root = doc.body.firstElementChild!;
+  markMath(root);
   const grouped = groupSections(doc, Array.from(root.children));
   root.replaceChildren(...grouped);
+  // Tô câu trích khi công thức còn là LaTeX, giống chữ mà backend đã dò.
   const quoteFound = quote ? markQuote(root, quote) : false;
+  // Vẽ công thức sau khi đã lọc HTML và chia mục, để không lọc mất và không đếm nhầm chữ của KaTeX.
+  drawMathIn(root);
   return { html: root.innerHTML, sections: doc.querySelectorAll("details").length, quoteFound };
 }
 
@@ -80,7 +85,7 @@ export function NoteContent({ content, focus }: { content: string; focus?: Quote
 
   useEffect(() => {
     if (!focus) return;
-    const hit = box.current?.querySelector("mark.quote-hit");
+    const hit = box.current?.querySelector(".quote-hit");
     // Câu trích có thể nằm trong mục đang thu gọn.
     for (let el = hit?.closest("details"); el; el = el.parentElement?.closest("details")) el.open = true;
     if (hit) hit.scrollIntoView({ behavior: "smooth", block: "center" });

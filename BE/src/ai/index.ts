@@ -3,6 +3,7 @@
  * Gọi Ollama local qua HTTP với structured output (format = JSON schema).
  */
 import { config } from "../config.js";
+import { mathRule, parseAiJson } from "../utils/mathText.js";
 import { locateQuote } from "./quote.js";
 import { avoidText, cleanTopic, type QuizFocus, topicListSchema, topicRule, topicSchema } from "./topics.js";
 
@@ -139,14 +140,14 @@ export async function callOllama(
       // num_ctx lớn hơn khi đọc PDF dài, để model không bị cắt mất nội dung.
       options: { temperature: 0.4, ...(numCtx && { num_ctx: numCtx }) },
       messages: [
-        { role: "system", content: system },
+        { role: "system", content: system + mathRule(content) },
         { role: "user", content, ...(images && { images }) },
       ],
     },
     timeoutMs,
   )) as { message?: { content?: string } };
   try {
-    return JSON.parse(body.message?.content ?? "");
+    return parseAiJson(body.message?.content ?? "");
   } catch {
     return null;
   }

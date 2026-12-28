@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { api, ApiError, errorText, Flashcard, FlashcardDeck, formatDate } from "@/lib/api";
+import { MathText } from "./MathText";
 import { useToast } from "./ToastProvider";
 
 /** Form thêm hoặc sửa một thẻ. */
@@ -72,8 +73,8 @@ export function CardList({ deck, onChange }: { deck: FlashcardDeck; onChange: (d
             ) : (
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-semibold wrap-anywhere">{card.front}</p>
-                  <p className="text-muted wrap-anywhere">{card.back}</p>
+                  <p className="font-semibold wrap-anywhere"><MathText text={card.front} /></p>
+                  <p className="text-muted wrap-anywhere"><MathText text={card.back} /></p>
                   <p className="mt-1 text-[11px] text-muted">
                     {!card.dueAt ? "Thẻ mới" : card.due ? "Cần ôn hôm nay" : `Ôn lại ngày ${formatDate(card.dueAt)}`}
                   </p>

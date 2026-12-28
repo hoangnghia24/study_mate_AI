@@ -4,7 +4,7 @@ export const NOTE_TEXT_MAX = 20000;
 
 export const isHtml = (content: string) => /<(p|h[1-6]|ul|ol|table|div|img|blockquote|pre)[\s>]/i.test(content);
 
-const escapeHtml = (text: string) =>
+export const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**

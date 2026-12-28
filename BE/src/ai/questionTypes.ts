@@ -96,8 +96,23 @@ export function differingSentences(fact: string, wrong: string, content: string)
   return [facts[at], wrongs[at]];
 }
 
+/** Nửa đúng, nửa sai, thứ tự ngẫu nhiên; số lẻ thì câu dư là đúng hay sai cũng ngẫu nhiên. */
+function balancedTruths(count: number) {
+  const flip = Math.random() < 0.5;
+  return Array.from({ length: count }, (_, i) => ({ value: (i % 2 === 0) === flip, order: Math.random() }))
+    .sort((a, b) => a.order - b.order)
+    .map((item) => item.value);
+}
+
 /** Đổi một câu AI trả về thành câu hỏi hợp lệ, hoặc null nếu câu hỏng (bỏ riêng câu đó, không bỏ cả lượt). */
-export function parseQuestion(type: TextType, raw: unknown, content: string, focus: QuizFocus = {}): QuizQuestion | null {
+export function parseQuestion(
+  type: TextType,
+  raw: unknown,
+  content: string,
+  focus: QuizFocus = {},
+  /** Câu đúng/sai: hỏi bản đúng hay bản sai. */
+  askFact = Math.random() < 0.5,
+): QuizQuestion | null {
   const q = (raw ?? {}) as Record<string, unknown>;
 
   // Model nhỏ hay ghi nhầm câu nào đúng, câu nào sai. Nên AI viết cả hai bản, còn code chọn bản nào được hỏi.
@@ -110,7 +125,6 @@ export function parseQuestion(type: TextType, raw: unknown, content: string, foc
     const quote = locateQuote(content, fact);
     if (!quote || !inNote(content, fact)) return null;
     const vietnamese = isVietnamese(content);
-    const askFact = Math.random() < 0.5;
     return {
       type,
       topic: cleanTopic(q.topic, focus),
@@ -144,6 +158,8 @@ export function parseQuestion(type: TextType, raw: unknown, content: string, foc
   const sentence = sentences(q.sentence.slice(0, 2000)).find((s) => blank.test(s)) ?? "";
   const quote = locateQuote(content, sentence);
   const parts = sentence.split(blank);
+  // Đáp án nằm trong công thức $...$ thì người học không gõ được bằng chữ thường.
+  if (answer.includes("$") || (parts[0].match(/\$/g)?.length ?? 0) % 2) return null;
   // Câu có nguyên văn trong ghi chú và đáp án xuất hiện đúng một lần (trọn từ) trong câu.
   if (!quote || !inNote(content, sentence) || parts.length !== 2 || normalizeAnswer(parts.join(" ")).length < 10) return null;
   const question = parts.join(BLANK);
@@ -173,7 +189,8 @@ async function generateOneType(type: TextType, content: string, count: number, f
         ),
       (raw) => {
         const list = (raw as { questions?: unknown } | null)?.questions;
-        const valid = Array.isArray(list) ? list.map((q) => parseQuestion(type, q, content, focus)).filter((q) => q !== null) : [];
+        const truths = balancedTruths(need);
+        const valid = Array.isArray(list) ? list.slice(0, need).map((q, i) => parseQuestion(type, q, content, focus, truths[i])).filter((q) => q !== null) : [];
         return valid.length ? valid : null;
       },
     );

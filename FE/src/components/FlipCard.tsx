@@ -1,5 +1,7 @@
 "use client";
 
+import { MathText } from "./MathText";
+
 /** Thẻ hai mặt, bấm để lật. */
 export function FlipCard({ front, back, label, flipped, onFlip }: {
   front: string;
@@ -18,7 +20,7 @@ export function FlipCard({ front, back, label, flipped, onFlip }: {
       }`}
     >
       <span className="badge mb-4 bg-white text-muted">{label} · {flipped ? "Mặt sau" : "Mặt trước"}</span>
-      <span className={`wrap-anywhere ${flipped ? "text-base leading-7" : "text-xl font-bold"}`}>{flipped ? back : front}</span>
+      <span className={`wrap-anywhere ${flipped ? "text-base leading-7" : "text-xl font-bold"}`}><MathText text={flipped ? back : front} /></span>
       {!flipped && <span className="mt-6 text-xs text-muted">Nhấn để xem đáp án</span>}
     </button>
   );

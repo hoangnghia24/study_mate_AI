@@ -70,6 +70,8 @@ describe("Kiểm tra câu hỏi AI tạo", () => {
     bad(NOTE, "UDP");
     bad(NOTE.replace("TCP", "UDP"), "hướng kết nối"); // câu bịa
     bad("TCP.", "TCP");
+    const math = "Định luật hai Newton viết là $F = ma$ với vật khối lượng m.";
+    for (const answer of ["$F = ma$", "ma"]) assert.equal(parseQuestion("fill", { sentence: math, answer }, math), null);
   });
   test("đúng/sai: đáp án luôn khớp với bản được hỏi", () => {
     const raw = { topic: "TCP", fact: FACT_LINES[0], wrongVersion: "Ý 1: TCP là giao thức phi kết nối." };
@@ -135,6 +137,7 @@ describe("Quiz nhiều dạng câu", () => {
     const quizId = await makeQuiz(await newNote("Trộn dạng"), { count: 8, types: ["choice", "truefalse", "fill", "short"] });
     const questions = await details(quizId);
     assert.deepEqual(questions.map((q) => q.type), ["choice", "choice", "truefalse", "truefalse", "fill", "fill", "short", "short"]);
+    assert.deepEqual([questions[2].correctKey, questions[3].correctKey].sort(), ["A", "B"]); // nửa đúng nửa sai
     assert.ok(questions.every((q) => [NOTE, ...FACT_LINES].includes(q.quote!) && q.topic));
     const pub = JSON.stringify((await api.get(`${V}/quizzes/${quizId}`).set(an.auth)).body);
     for (const secret of ["acceptedAnswers", "correctKey", "quote", "explanation", "connection-oriented"]) assert.ok(!pub.includes(secret), secret);

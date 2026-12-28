@@ -44,6 +44,12 @@ describe("locateQuote", () => {
     assert.equal(locateQuote(text, "Thư điện tử SMTP | 25"), "Thư điện tử SMTP 25");
     assert.equal(locateQuote(text, "DNS | 53 UDP"), "DNS 53 UDP");
   });
+  test("công thức toán ở đầu hoặc cuối câu trích giữ đủ dấu $", () => {
+    const math = "Nghiệm là $x = \\frac{-b}{2a}$. Chu vi hình tròn bằng $2\\pi r$ với $r$ là bán kính.";
+    assert.equal(locateQuote(math, "Nghiệm là $x = \\frac{-b}{2a}$"), "Nghiệm là $x = \\frac{-b}{2a}$.");
+    assert.equal(locateQuote(math, "$2\\pi r$ với $r$ là bán kính"), "$2\\pi r$ với $r$ là bán kính.");
+    assert.equal(locateQuote(math, "Chu vi hình tròn bằng"), "Chu vi hình tròn bằng");
+  });
   test("câu rất dài được cắt bớt ở ranh giới từ", () => {
     const long = Array.from({ length: 200 }, (_, i) => `từ${i}`).join(" ");
     const quote = locateQuote(long, long)!;

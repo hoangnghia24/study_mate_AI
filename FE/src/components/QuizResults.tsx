@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, errorText, isTextType, type QuestionResult, TYPE_NAME } from "@/lib/api";
+import { MathText } from "./MathText";
 import { QuestionQuote } from "./SourceQuote";
 import { useToast } from "./ToastProvider";
 
@@ -12,15 +13,15 @@ export function TypedAnswer({ result: r }: { result: Pick<QuestionResult, "text"
     <div className="mt-2 space-y-1 text-xs">
       {r.text && (
         <p className={`rounded px-2 py-1 wrap-anywhere ${r.isCorrect ? "bg-primary-soft" : "bg-red-50"}`}>
-          {r.isCorrect ? "✓" : "✗"} {r.text} <span className="text-muted">(bạn trả lời)</span>
+          {r.isCorrect ? "✓" : "✗"} <MathText text={r.text} /> <span className="text-muted">(bạn trả lời)</span>
         </p>
       )}
       <p className="rounded bg-primary-soft px-2 py-1 font-medium wrap-anywhere">
-        Đáp án: {reference}
+        Đáp án: <MathText text={reference ?? ""} />
         {others.length > 0 && <span className="font-normal text-muted"> (hoặc: {others.join(", ")})</span>}
       </p>
       {r.gradedBy === "none" && <p className="text-warning wrap-anywhere">AI chưa chấm được câu này nên tạm tính là sai. Hãy tự so với đáp án mẫu.</p>}
-      {r.gradedBy === "ai" && r.feedback && <p className="text-muted wrap-anywhere">AI nhận xét: {r.feedback}</p>}
+      {r.gradedBy === "ai" && r.feedback && <p className="text-muted wrap-anywhere">AI nhận xét: <MathText text={r.feedback} /></p>}
     </div>
   );
 }
@@ -105,7 +106,7 @@ export function QuizResults({ score: initialScore, total, results: initialResult
               )}
               {r.noteTitle && <span className="min-w-0 truncate text-xs text-muted">📝 {r.noteTitle}</span>}
             </div>
-            <p className="mt-2 text-sm font-semibold wrap-anywhere">{r.question}</p>
+            <p className="mt-2 text-sm font-semibold wrap-anywhere"><MathText text={r.question} /></p>
             <p className="mt-0.5 text-[11px] text-muted wrap-anywhere">{TYPE_NAME[r.type]}{r.topic && ` · Chủ đề: ${r.topic}`}</p>
             {isTextType(r.type) && <TypedAnswer result={r} />}
             {regradePath && r.text && (
@@ -122,13 +123,13 @@ export function QuizResults({ score: initialScore, total, results: initialResult
                     key={o.key}
                     className={`rounded px-2 py-1 wrap-anywhere ${correct ? "bg-primary-soft font-medium" : picked ? "bg-red-50" : "text-muted"}`}
                   >
-                    {correct ? "✓ " : picked ? "✗ " : ""}{o.key}. {o.text}
+                    {correct ? "✓ " : picked ? "✗ " : ""}{o.key}. <MathText text={o.text} />
                     {picked && <span className="text-muted"> (bạn chọn)</span>}
                   </li>
                 );
               })}
             </ul>
-            {r.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere">{r.explanation}</p>}
+            {r.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere"><MathText text={r.explanation} /></p>}
             <QuestionQuote quote={r.quote} noteId={r.noteId ?? noteId} />
             {r.edited && <p className="mt-2 text-xs text-warning">Câu này đã được sửa sau lần làm, đáp án có thể khác lúc bạn làm.</p>}
           </div>

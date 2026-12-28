@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AiQuestion, api, ApiError, errorText, formatDateTime } from "@/lib/api";
+import { MathText } from "./MathText";
 import { SourceQuote } from "./SourceQuote";
 
 /**
@@ -97,10 +98,10 @@ export function AskAI({ path, title, hint, placeholder, suggestions, onQuote }: 
       <ul className="mt-4 space-y-3">
         {items.map((item) => (
           <li key={item.id} className="rounded-lg border border-line p-3 text-sm">
-            <p className="font-semibold wrap-anywhere">🙋 {item.question}</p>
+            <p className="font-semibold wrap-anywhere">🙋 <MathText text={item.question} /></p>
             <p className={`mt-2 whitespace-pre-wrap rounded-lg px-3 py-2 ${item.found ? "bg-violet-soft" : "bg-amber-50 text-warning"}`}>
               {item.found ? "✨ " : "⚠️ "}
-              {item.answer}
+              <MathText text={item.answer} />
             </p>
             {item.quotes?.map((q) => <SourceQuote key={q.text} text={q.text} noteId={q.noteId} onOpen={onQuote} />)}
             {item.found && item.quotes?.length === 0 && (

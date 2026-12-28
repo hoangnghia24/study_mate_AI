@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MathText } from "./MathText";
 
 /**
  * Câu trong ghi chú mà AI dựa vào, bấm để mở đúng đoạn đó. `onOpen`: đang ở ngay trang ghi chú, chỉ cần cuộn tới.
@@ -8,7 +9,7 @@ export function SourceQuote({ text, noteId, onOpen }: { text: string; noteId?: s
   const style = "mt-1 font-medium text-primary hover:underline";
   return (
     <blockquote className="mt-2 border-l-4 border-primary-soft pl-3 text-xs wrap-anywhere">
-      <p className="whitespace-pre-line italic text-ink">“{text}”</p>
+      <p className="whitespace-pre-line italic text-ink">“<MathText text={text} />”</p>
       {onOpen ? (
         <button type="button" onClick={() => onOpen(text)} className={style}>Xem trong ghi chú ↑</button>
       ) : (

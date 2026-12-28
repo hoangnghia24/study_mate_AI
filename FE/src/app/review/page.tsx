@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { MathText } from "@/components/MathText";
 import { QuestionQuote } from "@/components/SourceQuote";
 import { useToast } from "@/components/ToastProvider";
 import { AnswerInput } from "@/components/AnswerInput";
@@ -148,7 +149,7 @@ export default function ReviewPage() {
                     <span className="badge bg-red-50 text-danger">Câu {i + 1} · {TYPE_NAME[m.type]}</span>
                     <Link href={`/notes/${m.noteId}`} className="truncate text-xs text-muted hover:text-primary">📝 {m.noteTitle}</Link>
                   </div>
-                  <p className="mb-3 mt-2 text-sm font-semibold">{m.question}</p>
+                  <p className="mb-3 mt-2 text-sm font-semibold"><MathText text={m.question} /></p>
                   {isTextType(m.type) && !result && (
                     <AnswerInput
                       type={m.type}
@@ -178,7 +179,7 @@ export default function ReviewPage() {
                           onClick={() => setSelected((s) => ({ ...s, [m.questionId]: o.key }))}
                           className={`flex w-full gap-2 rounded-lg border px-3 py-2 text-left text-sm ${style}`}
                         >
-                          <span className="font-semibold">{o.key}.</span> {o.text}
+                          <span className="font-semibold">{o.key}.</span> <span className="min-w-0"><MathText text={o.text} /></span>
                         </button>
                       );
                     })}
@@ -188,7 +189,7 @@ export default function ReviewPage() {
                       <p className="font-semibold">
                         {result.isCorrect ? "✓ Chính xác! Câu này đã được đánh dấu đã thuộc." : `✗ Chưa đúng.${result.correctKey ? ` Đáp án đúng: ${result.correctKey}` : ""}`}
                       </p>
-                      {result.explanation && <p className="mt-1 text-ink">{result.explanation}</p>}
+                      {result.explanation && <p className="mt-1 text-ink"><MathText text={result.explanation} /></p>}
                       <QuestionQuote quote={result.quote} noteId={m.noteId} />
                       {result.text && !result.isCorrect && (
                         <button onClick={() => markCorrect(m)} className="mr-3 mt-2 font-semibold text-primary underline">Tính câu này là đúng</button>
