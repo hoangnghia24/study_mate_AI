@@ -10,13 +10,16 @@ const clean = (text: string, max: number) => text.replace(/\s+/g, " ").trim().sl
 
 export type TopicDraft = { title: string; points: string[]; keyword: string; keywordEn: string };
 
-const topicsSchema = {
+/** Số chủ đề tối đa rút trong một lần gọi. */
+const MAX_TOPICS = 5;
+
+const topicsSchema = (max: number) => ({
   type: "object",
   properties: {
     topics: {
       type: "array",
       minItems: 1,
-      maxItems: 5,
+      maxItems: max,
       items: {
         type: "object",
         properties: {
@@ -30,7 +33,7 @@ const topicsSchema = {
     },
   },
   required: ["topics"],
-};
+});
 
 /** Model nhỏ hay liệt kê nhiều từ khóa ("cổng, UDP, TCP"), tìm sẽ ra trang lạc đề: chỉ lấy từ khóa đầu. */
 const oneKeyword = (value: unknown) => (isText(value) ? clean(value.replace(/\([^)]*\)/g, " ").split(/[,;/\n]/)[0], 80) : "");
@@ -45,15 +48,15 @@ export function validateTopics(raw: unknown): TopicDraft[] | null {
     const title = clean(t.title, 120);
     return { title, points: points.slice(0, 4), keyword: oneKeyword(t.keyword) || title, keywordEn: oneKeyword(t.keywordEn) };
   });
-  return valid.length ? valid.slice(0, 5) : null;
+  return valid.length ? valid.slice(0, MAX_TOPICS) : null;
 }
 
 /** Rút các chủ đề cần học từ một phần ghi chú. */
-export function extractTopics(noteTitle: string, text: string) {
+export function extractTopics(noteTitle: string, text: string, max = MAX_TOPICS) {
   return withRetry(
     () =>
       callOllama(
-        "Bạn là trợ lý học tập. Chia tài liệu sau thành 1 đến 5 chủ đề cần học, theo thứ tự trong tài liệu, không trùng nhau. " +
+        `Bạn là trợ lý học tập. Chia tài liệu sau thành ${max > 1 ? `1 đến ${max}` : "1"} chủ đề cần học, theo thứ tự trong tài liệu, không trùng nhau. ` +
           "Mỗi ý chỉ nằm trong một chủ đề. Chỉ dùng nội dung tài liệu, không thêm kiến thức ngoài. " +
           "Trả về JSON {\"topics\": [{\"title\", \"points\", \"keyword\", \"keywordEn\"}]}: title là tên chủ đề ngắn gọn, cụ thể; " +
           "points gồm 2 đến 4 ý cần nắm, mỗi ý một câu đầy đủ; " +
@@ -61,7 +64,7 @@ export function extractTopics(noteTitle: string, text: string) {
           "keywordEn là thuật ngữ đó bằng tiếng Anh (ví dụ: \"Photosynthesis\"). " +
           languageRule(text),
         `TÀI LIỆU: ${noteTitle}\n\n${text}`,
-        topicsSchema,
+        topicsSchema(max),
         NOTE_CTX,
         TIMEOUT_MS,
       ),

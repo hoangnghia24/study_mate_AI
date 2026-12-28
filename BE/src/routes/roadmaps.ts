@@ -55,7 +55,8 @@ function summaryJson(roadmap: RoadmapDoc) {
 }
 
 async function roadmapJson(roadmap: RoadmapDoc) {
-  const notes = await Note.find({ _id: { $in: roadmap.notes } }, { title: 1 }).lean<NoteInfo[]>();
+  // Ghi chú đã bị thu hồi chia sẻ thì không cho thấy tên nữa; phần lộ trình đã lập vẫn giữ.
+  const notes = await Note.find({ _id: { $in: roadmap.notes }, ...readable(roadmap.owner) }, { title: 1 }).lean<NoteInfo[]>();
   const titles = new Map(notes.map((n) => [String(n._id), n.title]));
   return {
     ...summaryJson(roadmap),
@@ -73,7 +74,7 @@ async function roadmapJson(roadmap: RoadmapDoc) {
         points: t.points,
         minutes: t.minutes,
         done: Boolean(t.doneAt),
-        // null nếu ghi chú gốc đã bị xóa.
+        // null nếu ghi chú gốc đã bị xóa hoặc không còn được chia sẻ.
         noteId: titles.has(String(t.note)) ? String(t.note) : null,
         noteTitle: titles.get(String(t.note)) ?? null,
       })),

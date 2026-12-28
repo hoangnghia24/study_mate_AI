@@ -15,6 +15,7 @@ const { arrangeStages, repairStages, stagesInOrder, validateTopics, validateWebP
 const { config } = await import("../src/config.js");
 const { Roadmap } = await import("../src/models/Roadmap.js");
 const { addDays, buildPlan, isDate, splitEvenly, studyDays } = await import("../src/roadmap/plan.js");
+const { groupMissed, inDocumentOrder, missedPassages } = await import("../src/roadmap/coverage.js");
 const { pickExcerpt } = await import("../src/roadmap/explore.js");
 const { studyMinutes, withoutRepeats } = await import("../src/roadmap/roadmapJob.js");
 const { network } = await import("../src/sources/safeFetch.js");
@@ -91,6 +92,21 @@ describe("Kết quả AI cho lộ trình", () => {
     assert.equal(withoutRepeats(topic(["TCP tin cậy"]), seen), null);
   });
 
+  test("tìm đoạn AI đọc sót, xếp chủ đề theo thứ tự trong tài liệu", () => {
+    const udp = "UDP không kết nối, header tám byte, hợp với DNS, video trực tiếp và trò chơi trực tuyến. ".repeat(3).trim();
+    const reliable = "Go-Back-N gửi lại từ gói bị mất, còn Selective Repeat chỉ gửi đúng gói đó và cần bộ đệm. ".repeat(3).trim();
+    const text = `Chương 3\n${udp}\n${reliable}`;
+    const topic = (title: string, point: string) => ({ title, points: [point], keyword: "", keywordEn: "" });
+    const first = topic("Giao thức UDP", "UDP không kết nối, header tám byte, hợp với DNS và trò chơi trực tuyến.");
+    const second = topic("Truyền tin cậy", "Go-Back-N gửi lại từ gói bị mất, Selective Repeat chỉ gửi đúng gói đó.");
+    assert.deepEqual(missedPassages(text, [first]), [reliable]);
+    assert.deepEqual(missedPassages(text, [first, second]), []);
+    assert.deepEqual(inDocumentOrder(text, [second, first]), [first, second]);
+    assert.deepEqual(groupMissed([]), []);
+    assert.deepEqual(groupMissed(["a", "b"]), ["a", "b"]);
+    assert.equal(groupMissed([..."abcdefghij"]).length, 4);
+  });
+
   test("xếp chặng: bỏ số sai và số lặp, chủ đề bị sót nằm sau chủ đề đứng trước nó", () => {
     const raw = { stages: [{ title: "Một", goal: "g", topics: [1, 3, 3] }, { title: "Hai", topics: [4, 1, 9] }, { title: "Rỗng", topics: [1] }] };
     assert.deepEqual(repairStages(raw, 5), [
@@ -136,6 +152,18 @@ describe("Lập lộ trình", () => {
     assert.equal(roadmap.plan, null);
     const list = (await api.get(`${V}/roadmaps`).set(ha)).body.data;
     assert.deepEqual([list[0].id, list[0].topics, list[0].done, list[0].examDate], [roadmap.id, 4, 0, null]);
+  });
+
+  test("đoạn AI đọc sót được đọc lại riêng, chủ đề mới nằm đúng chỗ trong tài liệu", async () => {
+    const missed = "Go-Back-N gửi lại từ gói bị mất, còn Selective Repeat chỉ gửi đúng gói đó và cần bộ đệm. ".repeat(4).trim();
+    const before = ollama.calls.length;
+    const roadmap = await create({ noteIds: [await newNote("Đọc sót", `${LONG.repeat(3).trim()}\n\n${missed}`)] });
+    const calls = ollama.calls.slice(before).filter((c) => c.content.startsWith("TÀI LIỆU"));
+    assert.equal(calls.length, 2);
+    assert.ok(calls[1].content.includes(missed) && !calls[1].content.includes(LONG.trim()));
+    const topics = allTopics(roadmap);
+    assert.equal(topics.length, 4);
+    assert.ok(topics.findIndex((t) => t.points.some((p) => p.startsWith("Go-Back-N"))) > topics.findIndex((t) => t.points.some((p) => p.startsWith("Giao thức TCP"))));
   });
 
   test("đánh dấu chủ đề đã học và bỏ đánh dấu", async () => {
@@ -197,6 +225,22 @@ describe("Lập lộ trình", () => {
     assert.deepEqual((await api.get(`${V}/jobs`).set(nam)).body.data, []);
     assert.equal((await api.delete(url).set(ha)).status, 204);
     assert.equal((await api.get(url).set(ha)).status, 404);
+  });
+
+  test("bị thu hồi chia sẻ thì vẫn giữ lộ trình nhưng không còn thấy tên ghi chú", async () => {
+    const lan = await register("lan");
+    const mine = (await api.post(`${V}/subjects`).set(lan).send({ name: "Lan", color: "#112233" })).body.data.id;
+    const note = (await api.post(`${V}/notes`).set(lan).send({ title: "Ghi chú của Lan", content: LONG.repeat(3), subjectId: mine })).body.data.id;
+    const haEmail = (await api.get(`${V}/auth/me`).set(ha)).body.data.email;
+    const haId = (await api.get(`${V}/auth/me`).set(ha)).body.data.id;
+    await api.post(`${V}/notes/${note}/share`).set(lan).send({ email: haEmail });
+    const roadmap = await create({ noteIds: [note] });
+    assert.equal(roadmap.notes[0].title, "Ghi chú của Lan");
+    await api.delete(`${V}/notes/${note}/share/${haId}`).set(lan);
+    const after = await get(roadmap.id);
+    assert.deepEqual(after.notes, []);
+    assert.ok(!JSON.stringify(after.stages).includes(note));
+    assert.equal(allTopics(after).length, allTopics(roadmap).length);
   });
 
   test("ghi chú vào thùng rác thì lộ trình ẩn, khôi phục thì hiện lại, xóa hẳn mọi ghi chú thì xóa luôn", async () => {
@@ -266,6 +310,13 @@ describe("Tìm hiểu thêm trên mạng", () => {
     const { job, web } = await explore("Lạc đề");
     assert.equal(job.status, "done");
     assert.deepEqual(web.sources, []);
+  });
+
+  test("lộ trình bị xóa trong lúc tìm hiểu thêm thì job báo lỗi, không báo xong", async () => {
+    const roadmap = await create({ noteIds: [await newNote("Xóa lúc tìm")] });
+    ollama.beforeReply = () => api.delete(`${V}/roadmaps/${roadmap.id}`).set(ha);
+    const res = await api.post(`${V}/roadmaps/${roadmap.id}/stages/${roadmap.stages[0].id}/explore`).set(ha);
+    assert.equal((await finish(res.body.data.id)).error.code, "ROADMAP_DELETED");
   });
 
   test("mất mạng thì báo lỗi rõ ràng, giữ kết quả cũ; tắt tính năng thì trả 422", async () => {

@@ -10,6 +10,7 @@ import { Note } from "../models/Note.js";
 import { Roadmap, type RoadmapDoc } from "../models/Roadmap.js";
 import { ApiError } from "../utils/http.js";
 import { splitChunks } from "../utils/subjectIndex.js";
+import { groupMissed, inDocumentOrder, missedPassages, PASSAGE_CHARS } from "./coverage.js";
 import { exploreStage } from "./explore.js";
 import { buildPlan } from "./plan.js";
 
@@ -100,6 +101,20 @@ export function withoutRepeats(topic: TopicDraft, seen: Set<string>): TopicDraft
   return points.length ? { ...topic, points } : null;
 }
 
+/** Đọc một phần tài liệu, rồi cho AI đọc lại một lần các đoạn bị bỏ sót (đọc riêng từng cụm ngắn thì model nhỏ ít sót hơn). */
+export async function readPart(noteTitle: string, text: string) {
+  const topics = await extractTopics(noteTitle, text);
+  for (const passage of groupMissed(missedPassages(text, topics))) {
+    try {
+      topics.push(...(await extractTopics(noteTitle, passage, Math.ceil(passage.length / PASSAGE_CHARS))));
+    } catch (error) {
+      // Đọc lại mà hỏng thì vẫn dùng được kết quả lần đầu.
+      if (!(error instanceof AiError && error.code === "AI_INVALID_OUTPUT")) throw error;
+    }
+  }
+  return inDocumentOrder(text, topics);
+}
+
 type Draft = TopicDraft & { note: string; minutes: number };
 
 export const startRoadmapJob = (input: RoadmapInput) =>
@@ -109,7 +124,7 @@ export const startRoadmapJob = (input: RoadmapInput) =>
     const seen = new Set<string>();
     for (const [i, { note, text }] of parts.entries()) {
       step(Math.round((85 * i) / parts.length), `AI đang đọc tài liệu (phần ${i + 1}/${parts.length})...`);
-      const found = (await extractTopics(note.title, text)).flatMap((t) => withoutRepeats(t, seen) ?? []);
+      const found = (await readPart(note.title, text)).flatMap((t) => withoutRepeats(t, seen) ?? []);
       for (const topic of found) {
         const key = topic.title.toLowerCase();
         const minutes = studyMinutes(text.length / found.length);
@@ -167,7 +182,8 @@ export function startExploreJob(ownerId: string, roadmap: RoadmapDoc, stageId: s
   return startJob(ownerId, { kind: "explore", title: stage.title, message: "Đang tìm trang liên quan...", roadmapId, stageId }, async (step) => {
     const web = await exploreStage(stage.toObject(), step);
     // Chỉ ghi đúng phần này, để không đè lên chủ đề người học vừa đánh dấu trong lúc chờ.
-    await Roadmap.updateOne({ _id: roadmapId, "stages._id": stageId }, { $set: { "stages.$.web": web } });
+    const saved = await Roadmap.updateOne({ _id: roadmapId, "stages._id": stageId }, { $set: { "stages.$.web": web } });
+    if (!saved.matchedCount) throw new ApiError(404, "ROADMAP_DELETED", "Lộ trình đã bị xóa trong lúc AI đang tìm hiểu thêm.");
     const message = web.sources.length ? `Đã tóm tắt ${web.sources.length} trang.` : "Không tìm thấy trang nào phù hợp.";
     return { roadmapId, message };
   });

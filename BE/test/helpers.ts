@@ -48,11 +48,13 @@ function fakeAnswer(format: { properties: Record<string, { minItems?: number }> 
       cards: Array.from({ length: props.cards.minItems ?? 10 }, (_, i) => ({ front: `Khái niệm ${i + 1}?`, back: `Định nghĩa ${i + 1}.` })),
     };
   }
-  // Lộ trình ôn: mỗi phần tài liệu 2 chủ đề; xếp thành 2 chặng, bỏ sót chủ đề cuối; trang web "lạc đề" thì không liên quan.
+  // Lộ trình ôn: mỗi lần đọc 2 chủ đề; xếp thành 2 chặng, bỏ sót chủ đề cuối; trang web "lạc đề" thì không liên quan.
   if (props.topics) {
     const n = ollama.calls.length;
+    // Chỉ "đọc" dòng đầu của tài liệu, như model nhỏ hay bỏ sót các mục sau.
+    const firstLine = ollama.calls.at(-1)!.content.split("\n")[2];
     return {
-      topics: ["A", "B"].map((x) => ({ title: `Chủ đề ${n}${x}`, points: [`Ý ${n}${x} thứ nhất của phần này.`, "Ý nhắc lại ở mọi chủ đề."], keyword: `giao thức ${n}${x}, TCP`, keywordEn: `protocol ${n}${x}` })),
+      topics: ["A", "B"].map((x) => ({ title: `Chủ đề ${n}${x}`, points: [`Ý ${n}${x} thứ nhất của phần này.`, firstLine], keyword: `giao thức ${n}${x}, TCP`, keywordEn: `protocol ${n}${x}` })),
     };
   }
   if (props.stages) {

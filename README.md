@@ -66,7 +66,7 @@ Mục **🗺 Lộ trình ôn** (hoặc nút ở trang ghi chú): chọn một ha
 các chủ đề kèm ý chính và link về ghi chú gốc. Đánh dấu từng chủ đề khi học xong. Tài liệu PDF, Word, trang web... thì nhập thành ghi chú trước.
 
 - **AI chỉ làm từng việc nhỏ** để model cỡ 3B cũng chạy được: đọc từng phần ~6.000 ký tự, gom chủ đề thành chặng, tóm tắt từng trang web.
-  Kết quả AI luôn được mã kiểm tra lại (bỏ ý lặp, thêm chủ đề bị sót). Thứ tự học theo thứ tự tài liệu.
+  Kết quả AI luôn được mã kiểm tra lại (bỏ ý lặp, đoạn nào bị đọc sót thì cho AI đọc lại). Thứ tự học theo thứ tự tài liệu.
 - **🌐 Tìm hiểu thêm trên mạng**: chỉ chạy khi bấm ở một chặng, kết quả được lưu lại. Mã tìm trang theo từ khóa, AI tóm tắt riêng từng trang nên
   mỗi ý luôn đi kèm đúng link gốc, và tách riêng với nội dung tài liệu. Chỉ từ khóa được gửi ra ngoài, không gửi nội dung ghi chú.
 - **📅 Lịch ôn theo ngày thi**: đặt ngày thi và các ngày học trong tuần, chủ đề chưa học được chia đều; mỗi chặng ôn lại sau khoảng 2 và 7 ngày;
@@ -280,7 +280,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 232 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn
+cd BE && npm test        # 236 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```
