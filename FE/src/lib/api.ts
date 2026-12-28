@@ -68,6 +68,8 @@ export type FullQuestion = {
   options: QuizOption[];
   correctKey: string;
   explanation: string;
+  /** Câu trong ghi chú chứa đáp án. null: AI không trích được câu có thật; không có: câu tạo trước tính năng này. */
+  quote?: string | null;
   flagged: boolean;
 };
 
@@ -81,9 +83,13 @@ export type QuestionResult = {
   correctKey: string;
   isCorrect: boolean;
   explanation: string;
+  /** Câu trong ghi chú chứa đáp án. null: AI không trích được câu có thật; không có: câu tạo trước tính năng này. */
+  quote?: string | null;
   /** Câu hỏi đã được sửa sau lần làm này. */
   edited?: boolean;
   noteTitle?: string;
+  /** Chỉ có ở bài thi thử (trộn câu từ nhiều ghi chú). */
+  noteId?: string;
 };
 
 export type SubmitResult = {
@@ -115,7 +121,7 @@ export type ExamSummary = {
 /** Bài thi: chỉ có đáp án sau khi nộp. */
 export type Exam = Omit<ExamSummary, "notes"> & {
   questions: ({ id: string; noteTitle: string; question: string; options: QuizOption[] } & Partial<
-    Pick<QuestionResult, "selectedKey" | "correctKey" | "isCorrect" | "explanation">
+    Pick<QuestionResult, "selectedKey" | "correctKey" | "isCorrect" | "explanation" | "quote" | "noteId">
   >)[];
 };
 
@@ -302,6 +308,8 @@ export type AiQuestion = {
   found: boolean;
   /** Các ghi chú AI đã dùng (chỉ có khi hỏi theo môn). */
   sources?: { noteId: string; title: string }[];
+  /** Các câu trong ghi chú mà câu trả lời dựa vào (đã dò thấy thật). Không có: câu hỏi cũ. */
+  quotes?: { noteId: string; text: string }[];
   createdAt: string;
 };
 
@@ -323,6 +331,7 @@ export type MistakeResult = {
   correctKey: string;
   isCorrect: boolean;
   explanation: string;
+  quote?: string | null;
 };
 
 export type AdminStats = {

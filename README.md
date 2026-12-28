@@ -105,6 +105,16 @@ SearXNG hoặc Tavily lỗi thì tự chuyển sang Wikipedia. `WEB_SEARCH=off` 
 - **Thùng rác**: ghi chú đã xóa giữ 30 ngày, khôi phục thì quiz, thẻ và hỏi đáp trở lại.
 - **Menu thu gọn** (☰) trên điện thoại.
 
+## Câu trích nguồn
+
+- Mỗi câu quiz AI tạo và mỗi câu trả lời của "Hỏi AI" kèm **câu trong ghi chú mà nó dựa vào**. Bấm "Xem trong ghi chú" để mở
+  đúng đoạn đó (được tô màu). Câu trích của quiz chỉ hiện sau khi nộp bài, ở kết quả, xem lại, Ôn câu sai, Thi thử, trang Sửa câu hỏi và file xuất có đáp án.
+- AI chép câu trích, còn backend tự dò câu đó trong ghi chú (`BE/src/ai/quote.ts`) và chỉ lưu chữ thật của ghi chú. AI chép lệch
+  vài chữ vẫn được nhận; lệch con số hoặc từ phủ định (không, chưa...) thì không.
+- Câu quiz không dò thấy câu trích: AI được gọi thêm một lượt để thay. Vẫn không được thì giữ câu đó kèm cảnh báo ⚠️ để người học tự kiểm tra.
+- Câu trích cho biết AI dựa vào đâu, **không chứng minh đáp án đúng**: AI vẫn có thể hiểu sai câu mình trích.
+- Quiz và câu trả lời tạo trước khi có tính năng này không có câu trích và không bị cảnh báo.
+
 ## Trình soạn thảo ghi chú (v1.3)
 
 - Thanh công cụ: kiểu đoạn (đoạn văn, tiêu đề 1–4), phông chữ, cỡ chữ, màu chữ, tô nền, in đậm/nghiêng/gạch chân/gạch ngang,
@@ -194,14 +204,14 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET | `/quizzes/:id/attempts/:index` | Xem lại một lần làm (có đáp án và giải thích) |
 | GET | `/quizzes/:id/questions` | Câu hỏi kèm đáp án, để sửa hoặc xuất file |
 | PATCH, DELETE | `/quizzes/:id/questions/:questionId` | Báo sai `{flagged}` hoặc sửa `{question, options, correctKey, explanation}` / xóa câu |
-| POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |
+| POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm; mỗi câu kèm `quote` là câu trích trong ghi chú (null nếu không dò thấy) |
 | GET, POST | `/notes/:id/flashcards` | Bộ thẻ ghi nhớ của tôi (null nếu chưa có) / AI tạo bộ thẻ mới `{count}` 5–20 (mặc định 10), thay bộ cũ |
 | POST | `/notes/:id/flashcards/cards` | Tự thêm thẻ `{front, back}` |
 | PATCH, DELETE | `/notes/:id/flashcards/cards/:cardId` | Tự đánh giá `{rating}`: `again`, `hard`, `good`, `easy` (tính ngày ôn kế tiếp) hoặc sửa `{front, back}` / xóa thẻ |
 | GET | `/review/flashcards` | Thẻ tới ngày ôn của mọi ghi chú |
 | POST | `/notes/:id/flashcards/reset` | Đặt lại mọi thẻ về "chưa nhớ" |
-| GET, POST, DELETE | `/notes/:id/questions` | Lịch sử hỏi đáp (20 câu gần nhất) / hỏi AI `{question}` 3–500 ký tự, trả `{answer, found}` / xóa lịch sử |
-| GET, POST, DELETE | `/subjects/:id/questions` | Lịch sử / hỏi AI trên cả môn, trả kèm `sources` / xóa lịch sử |
+| GET, POST, DELETE | `/notes/:id/questions` | Lịch sử hỏi đáp (20 câu gần nhất) / hỏi AI `{question}` 3–500 ký tự, trả `{answer, found, quotes: [{noteId, text}]}` / xóa lịch sử |
+| GET, POST, DELETE | `/subjects/:id/questions` | Lịch sử / hỏi AI trên cả môn, trả kèm `sources` và `quotes` / xóa lịch sử |
 | GET, POST | `/exams` | Các bài thi thử / tạo bài `{noteIds, count, minutes}`; `GET /exams/sources` liệt kê ghi chú có câu hỏi |
 | GET, DELETE | `/exams/:id` | Xem / xóa bài thi; `POST /exams/:id/submit` nộp `{answers: {questionId: key}}` |
 | GET, POST | `/roadmaps` | Các lộ trình ôn / lập lộ trình `{noteIds, title?, examDate?, weekdays?}`, trả 202 kèm job; `GET /roadmaps/sources` liệt kê ghi chú chọn được |
@@ -270,7 +280,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 216 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, lộ trình ôn
+cd BE && npm test        # 232 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

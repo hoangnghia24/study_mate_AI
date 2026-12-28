@@ -102,7 +102,7 @@ subjectsRouter.post("/:id/questions", aiRateLimit, async (req, res) => {
     else notes.set(p.noteId, { ...p });
   }
   const list = [...notes.values()];
-  const { answer, found, notes: used, model } = await answerFromNotes(list, question);
+  const { answer, found, quotes, notes: used, model } = await answerFromNotes(list, question);
   // AI chạy lâu: môn có thể đã bị xóa trong lúc chờ.
   await findSubject(String(subject._id), me);
   const item = await SubjectQuestion.create({
@@ -111,6 +111,7 @@ subjectsRouter.post("/:id/questions", aiRateLimit, async (req, res) => {
     question,
     answer,
     found,
+    quotes: quotes.map((q) => ({ noteId: list[q.note].noteId, text: q.text })),
     model,
     sources: found ? used.map((i) => ({ noteId: list[i].noteId, title: list[i].title })) : [],
   });

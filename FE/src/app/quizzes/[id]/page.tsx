@@ -76,6 +76,7 @@ export default function QuizPage() {
         </div>
 
         <QuizResults
+          noteId={quiz.noteId}
           score={result.score}
           total={result.total}
           results={result.results}

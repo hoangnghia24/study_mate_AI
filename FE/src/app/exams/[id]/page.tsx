@@ -90,6 +90,8 @@ export default function ExamPage() {
       correctKey: q.correctKey!,
       isCorrect: q.isCorrect!,
       explanation: q.explanation ?? "",
+      quote: q.quote,
+      noteId: q.noteId,
     }));
     return (
       <div>

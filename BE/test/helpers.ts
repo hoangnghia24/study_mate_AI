@@ -17,6 +17,8 @@ export const ollama = {
   vision: false,
   /** Số đoạn đã được tạo vector. */
   embedded: 0,
+  /** Câu trích AI đưa ra cho câu thứ i. null: chép đúng dòng đầu của ghi chú. */
+  quote: null as null | ((i: number) => string),
   beforeReply: null as null | (() => Promise<unknown>),
 };
 
@@ -24,11 +26,15 @@ let questionCounter = 0;
 
 function fakeAnswer(format: { properties: Record<string, { minItems?: number }> }) {
   const props = format.properties;
+  const sent = ollama.calls.at(-1)?.content ?? "";
+  const firstLine = sent.replace(/^(GHI CHÚ:|\[GHI CHÚ 1: .*\])\n/, "").split("\n")[0];
+  const quote = (i: number) => (ollama.quote ? ollama.quote(i) : firstLine);
   if (props.title) return { title: "Tài liệu thử", points: ["Ý một.", "Ý hai.", "Ý ba.", "Ý bốn.", "Ý năm."] };
   if (props.questions) {
     // Trả đúng số câu backend yêu cầu, câu hỏi không trùng giữa các lượt.
     return {
       questions: Array.from({ length: props.questions.minItems ?? 5 }, (_, i) => ({
+        quote: quote(i),
         question: ollama.mode === "repeat" ? `Câu lặp ${i}?` : `Câu hỏi số ${++questionCounter}?`,
         // Lựa chọn đúng có chữ "Đúng" để test tìm được đáp án sau khi backend xáo thứ tự lựa chọn.
         options: ["A", "B", "C", "D"].map((key) => ({ key, text: key === "ABCD"[i % 4] ? `Đúng ${i}` : `Sai ${key}` })),
@@ -59,11 +65,11 @@ function fakeAnswer(format: { properties: Record<string, { minItems?: number }> 
   }
   if (props.text) return { text: "Trang scan: giao thức TCP là giao thức hướng kết nối, bắt tay ba bước." };
   // Hỏi đáp trên cả môn: chỉ dùng ghi chú đứng đầu (đoạn gần câu hỏi nhất).
-  if (props.notes) return { answer: "Trả lời từ ghi chú thứ nhất.", found: true, notes: [1, 99] };
+  if (props.notes) return { quotes: [quote(0)], answer: "Trả lời từ ghi chú thứ nhất.", found: true, notes: [1, 99] };
   // Hỏi đáp: câu hỏi có chữ "ngoài lề" thì giả lập ghi chú không có thông tin.
   if (props.answer) {
-    const off = ollama.calls.at(-1)?.content.includes("ngoài lề");
-    return off ? { answer: "Ghi chú không đề cập nội dung này.", found: false } : { answer: "TCP/IP có bốn tầng.", found: true };
+    const off = sent.includes("ngoài lề");
+    return off ? { quotes: [], answer: "Ghi chú không đề cập nội dung này.", found: false } : { quotes: [quote(0)], answer: "TCP/IP có bốn tầng.", found: true };
   }
   return { points: ["Ý chính thứ nhất.", "Ý chính thứ hai.", "Ý chính thứ ba."] };
 }
