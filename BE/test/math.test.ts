@@ -1,5 +1,6 @@
 /** Test công thức toán: nhận ra $...$, lưu và lọc trong ghi chú, gửi AI, sửa LaTeX trong JSON của AI. */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, beforeEach, describe, test } from "node:test";
 import request from "supertest";
 import { ollama, setup } from "./helpers.js";
@@ -19,7 +20,7 @@ beforeEach(() => {
   ollama.mode = "ok";
 });
 
-const reg = await api.post(`${V}/auth/register`).send({ name: "Lý", email: "ly@math.vn", password: "Toan-hoc-2026" });
+const reg = await api.post(`${V}/auth/register`).send({ name: "Lý", email: "ly@math.vn", password: randomUUID() });
 const auth = { Authorization: `Bearer ${reg.body.data.token}` };
 const subjectId = (await api.post(`${V}/subjects`).set(auth).send({ name: "Toán" })).body.data.id;
 
