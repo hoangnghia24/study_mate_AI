@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { AuthLogo } from "@/components/AuthForm";
 import { useAuth } from "@/components/AuthProvider";
 import { PasswordForm } from "@/components/PasswordForm";
 import { useToast } from "@/components/ToastProvider";
-import { api, AuthResult } from "@/lib/api";
+import { TwoFactorForm } from "@/components/TwoFactorForm";
+import { api, AuthResult, SignInResult } from "@/lib/api";
 
 function ResetPassword() {
   const token = useSearchParams().get("token");
@@ -15,12 +16,21 @@ function ResetPassword() {
   const router = useRouter();
   const toast = useToast();
 
-  async function reset(password: string) {
-    const res = await api<AuthResult>("/auth/reset-password", { method: "POST", body: { token, password } });
-    toast("Đã đặt mật khẩu mới.");
+  const [challenge, setChallenge] = useState("");
+
+  function enter(result: AuthResult) {
     router.replace("/");
-    applySession(res.data);
+    applySession(result);
   }
+
+  async function reset(password: string) {
+    const { data } = await api<SignInResult>("/auth/reset-password", { method: "POST", body: { token, password } });
+    toast("Đã đặt mật khẩu mới.");
+    if ("challenge" in data) setChallenge(data.challenge);
+    else enter(data);
+  }
+
+  if (challenge) return <TwoFactorForm challenge={challenge} onDone={enter} onBack={() => router.replace("/login")} />;
 
   return (
     <div className="w-full max-w-sm">

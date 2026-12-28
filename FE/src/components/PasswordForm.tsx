@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { ApiError, errorText } from "@/lib/api";
+import { PasswordInput } from "./PasswordInput";
 
 /** Ô nhập mật khẩu mới hai lần, dùng cho đổi mật khẩu (có hỏi mật khẩu cũ) và đặt lại mật khẩu. */
 export function PasswordForm({ askCurrent = false, button, onSubmit }: {
@@ -32,19 +33,11 @@ export function PasswordForm({ askCurrent = false, button, onSubmit }: {
     }
   }
 
-  const field = (label: string, value: string, set: (v: string) => void, error: string | undefined, autoComplete: string) => (
-    <label className="block text-sm font-medium">
-      {label}
-      <input className="input mt-1" type="password" value={value} onChange={(e) => set(e.target.value)} autoComplete={autoComplete} required />
-      {error && <span className="mt-1 block text-xs text-danger">{error}</span>}
-    </label>
-  );
-
   return (
     <form onSubmit={submit} className="space-y-4">
-      {askCurrent && field("Mật khẩu hiện tại", current, setCurrent, errors.currentPassword, "current-password")}
-      {field("Mật khẩu mới (từ 6 ký tự)", password, setPassword, errors.newPassword ?? errors.password, "new-password")}
-      {field("Nhập lại mật khẩu mới", again, setAgain, errors.again, "new-password")}
+      {askCurrent && <PasswordInput label="Mật khẩu hiện tại" value={current} onChange={setCurrent} error={errors.currentPassword} />}
+      <PasswordInput label="Mật khẩu mới" value={password} onChange={setPassword} error={errors.newPassword ?? errors.password} isNew hint />
+      <PasswordInput label="Nhập lại mật khẩu mới" value={again} onChange={setAgain} error={errors.again} isNew />
       {errors.form && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{errors.form}</p>}
       <button className="btn-primary" disabled={busy}>{busy ? "Đang lưu..." : button}</button>
     </form>
