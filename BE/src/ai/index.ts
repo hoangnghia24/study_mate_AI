@@ -102,7 +102,7 @@ async function ollamaPost(path: string, model: string, body: object, timeoutMs: 
   return response.json();
 }
 
-async function callOllama(
+export async function callOllama(
   system: string,
   content: string,
   format: object,
@@ -135,7 +135,7 @@ async function callOllama(
 }
 
 /** Gọi AI, kiểm tra kết quả; sai định dạng thì thử lại 1 lần (mục 7.4). */
-async function withRetry<T>(run: () => Promise<unknown>, validate: (raw: unknown) => T | null): Promise<T> {
+export async function withRetry<T>(run: () => Promise<unknown>, validate: (raw: unknown) => T | null): Promise<T> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = validate(await run());
     if (result) return result;
@@ -143,7 +143,7 @@ async function withRetry<T>(run: () => Promise<unknown>, validate: (raw: unknown
   throw new AiError("AI_INVALID_OUTPUT", "Mô hình trả về sai định dạng sau khi thử lại.");
 }
 
-const isText = (value: unknown): value is string =>
+export const isText = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 
 export function validateSummary(raw: unknown): string[] | null {
@@ -174,15 +174,19 @@ export function validateQuiz(raw: unknown, count = 5): QuizQuestion[] | null {
 }
 
 /** Ghi chú tới 20.000 ký tự: cần ngữ cảnh lớn hơn mặc định 4096 token của Ollama, nếu không JSON bị cắt. */
-const NOTE_CTX = 16384;
+export const NOTE_CTX = 16384;
 
 /**
  * Model hay trả lời tiếng Việt cho ghi chú tiếng Anh vì prompt viết bằng tiếng Việt (AI-06).
  * Nên đoán ngôn ngữ bằng code: nhiều chữ có dấu tiếng Việt thì là tiếng Việt, ngược lại là tiếng Anh.
  */
-export function languageRule(text: string): string {
+export function isVietnamese(text: string): boolean {
   const vietnamese = text.match(/[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/gi) ?? [];
-  return vietnamese.length > text.length / 50
+  return vietnamese.length > text.length / 50;
+}
+
+export function languageRule(text: string): string {
+  return isVietnamese(text)
     ? "Viết toàn bộ bằng tiếng Việt."
     : "The text is in English: write every field of the JSON in English, not Vietnamese.";
 }

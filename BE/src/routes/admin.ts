@@ -5,6 +5,7 @@ import { NoteQuestion } from "../models/NoteQuestion.js";
 import { Exam } from "../models/Exam.js";
 import { SubjectQuestion } from "../models/SubjectQuestion.js";
 import { Quiz } from "../models/Quiz.js";
+import { Roadmap } from "../models/Roadmap.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
 import { createResetLink, publicUser } from "../utils/auth.js";
@@ -141,6 +142,7 @@ adminRouter.delete("/users/:id", async (req, res) => {
     NoteQuestion.deleteMany(mine),
     SubjectQuestion.deleteMany(mine),
     Exam.deleteMany(mine),
+    Roadmap.deleteMany(mine),
   ]);
   await Note.updateMany({ sharedWith: user._id }, { $pull: { sharedWith: user._id } }, { timestamps: false })
     .setOptions({ withDeleted: true });

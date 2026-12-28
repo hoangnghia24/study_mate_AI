@@ -106,17 +106,88 @@ export type Exam = Omit<ExamSummary, "notes"> & {
   >)[];
 };
 
-/** Việc chạy nền (tạo quiz lớn, nhập tài liệu). */
+/** Việc chạy nền (tạo quiz lớn, nhập tài liệu, lập lộ trình, tìm hiểu thêm trên mạng). */
 export type Job = {
   id: string;
-  kind: "quiz" | "import";
+  kind: "quiz" | "import" | "roadmap" | "explore";
   title: string;
   status: "running" | "done" | "failed";
   message: string;
   progress: number;
   noteId: string | null;
   quizId: string | null;
+  roadmapId?: string | null;
   createdAt: string;
+};
+
+/** Ghi chú chọn được khi lập lộ trình; parts = số phần AI phải đọc. */
+export type RoadmapSource = { noteId: string; title: string; subjectId: string | null; parts: number };
+
+export type RoadmapSummary = {
+  id: string;
+  title: string;
+  createdAt: string;
+  stages: number;
+  topics: number;
+  done: number;
+  /** YYYY-MM-DD; null nếu chưa đặt ngày thi. */
+  examDate: string | null;
+  daysLeft: number | null;
+};
+
+export type RoadmapTopic = {
+  id: string;
+  title: string;
+  points: string[];
+  minutes: number;
+  done: boolean;
+  noteId: string | null;
+  noteTitle: string | null;
+};
+
+export type RoadmapStage = {
+  id: string;
+  title: string;
+  goal: string;
+  topics: RoadmapTopic[];
+  /** null: chưa tìm trên mạng; sources rỗng: không có trang phù hợp. */
+  web: { searchedAt: string; sources: { title: string; url: string; points: string[] }[] } | null;
+};
+
+export type PlanTask = {
+  id: string;
+  date: string;
+  kind: "study" | "review" | "mistakes" | "cards" | "exam";
+  minutes: number;
+  /** Tên chủ đề (study) hoặc tên chặng (review). */
+  title: string | null;
+  topicId: string | null;
+  stageId: string | null;
+  done: boolean;
+};
+
+export type Roadmap = Omit<RoadmapSummary, "stages"> & {
+  /** Hôm nay theo giờ Việt Nam, YYYY-MM-DD. */
+  today: string;
+  /** Dịch vụ tìm kiếm máy chủ đang dùng; null = đang tắt. */
+  searchProvider: string | null;
+  notes: { id: string; title: string }[];
+  stages: RoadmapStage[];
+  plan: { examDate: string; weekdays: number[]; tasks: PlanTask[] } | null;
+};
+
+export type RoadmapToday = RoadmapSummary & { tasks: PlanTask[]; late: number };
+
+/** Job lập lộ trình hoặc tìm hiểu thêm một chặng. */
+export type RoadmapJob = {
+  id: string;
+  kind: "roadmap" | "explore";
+  status: "running" | "done" | "failed";
+  message: string;
+  progress: number;
+  roadmapId: string | null;
+  stageId: string | null;
+  error: { code: string; message: string } | null;
 };
 
 export type PdfImportJob = {

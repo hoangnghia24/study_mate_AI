@@ -32,6 +32,14 @@ function getPositiveInt(name: string, fallback: number): number {
   return value;
 }
 
+/** Địa chỉ SearXNG tự chạy (thường là http://127.0.0.1:8080). */
+function getSearxngUrl(value: string | undefined): URL | null {
+  if (!value) return null;
+  const url = new URL(value.endsWith("/") ? value : `${value}/`);
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("SEARXNG_URL must be an http(s) address");
+  return url;
+}
+
 const jwtSecret = process.env.JWT_SECRET ?? "";
 if (!jwtSecret && process.env.NODE_ENV === "production") {
   throw new Error("JWT_SECRET is required in production");
@@ -54,6 +62,14 @@ export const config = {
   pdfMaxParts: getPositiveInt("PDF_MAX_PARTS", 40),
   // PDF ảnh scan: số trang tối đa nhờ AI đọc chữ trong ảnh (mỗi trang một lần gọi AI).
   ocrMaxPages: getPositiveInt("OCR_MAX_PAGES", 30),
+  // Lộ trình ôn: số phần tài liệu tối đa AI đọc (mỗi phần ~6.000 ký tự, một lần gọi AI) và số trang web tóm tắt cho mỗi chặng.
+  // Máy mạnh hơn thì tăng hai số này và đổi OLLAMA_MODEL.
+  roadmapMaxParts: getPositiveInt("ROADMAP_MAX_PARTS", 20),
+  webSourcesPerStage: getPositiveInt("WEB_SOURCES_PER_STAGE", 3),
+  // Tìm thông tin thêm trên mạng: mặc định Wikipedia (không cần khóa). Có TAVILY_API_KEY hoặc SEARXNG_URL thì tìm trên cả web.
+  webSearchOff: process.env.WEB_SEARCH === "off",
+  tavilyApiKey: process.env.TAVILY_API_KEY ?? "",
+  searxngUrl: getSearxngUrl(process.env.SEARXNG_URL),
   // Gửi email đặt lại mật khẩu (tùy chọn), dạng smtps://user:pass@smtp.example.com:465.
   smtpUrl: process.env.SMTP_URL ?? "",
   mailFrom: process.env.MAIL_FROM ?? "StudyMate AI <no-reply@studymate.local>",
