@@ -34,6 +34,8 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
   const [mode, setMode] = useState<Mode>("file");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  // Đổi key để làm trống ô chọn file sau khi nhập xong; không đổi lúc vừa chọn, nếu không tên file biến mất.
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [subjectId, setSubjectId] = useState("");
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
@@ -99,6 +101,7 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
         onExtracted(finished.content);
         toast("Đã thêm ý chính của tài liệu vào nội dung. Bấm “Lưu ghi chú” để lưu.");
         setFile(null);
+        setFileInputKey((k) => k + 1);
         setUrl("");
         setJob(null);
         setLoading(false);
@@ -149,7 +152,7 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
             <label htmlFor="import-file" className="mb-1 block text-sm font-semibold">File tài liệu *</label>
             <input
               id="import-file"
-              key={file ? "chosen" : "empty"}
+              key={fileInputKey}
               type="file"
               accept=".pdf,.docx,.pptx,.xlsx"
               className="input"
