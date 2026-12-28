@@ -2,6 +2,7 @@
 
 import DOMPurify from "dompurify";
 import { useMemo, useRef } from "react";
+import { drawMathIn, markMath } from "@/lib/math";
 import { toHtml } from "@/lib/noteHtml";
 
 /** Cấp của một khối có thể thu gọn: tiêu đề 1–4, hoặc 5 cho đoạn chỉ gồm chữ in đậm (như "**Phần 1:**"). */
@@ -58,8 +59,11 @@ function buildHtml(content: string) {
   const clean = DOMPurify.sanitize(toHtml(content), { ADD_ATTR: ["target"] });
   const doc = new DOMParser().parseFromString(`<div>${clean}</div>`, "text/html");
   const root = doc.body.firstElementChild!;
+  markMath(root);
   const grouped = groupSections(doc, Array.from(root.children));
   root.replaceChildren(...grouped);
+  // Vẽ công thức sau khi đã lọc HTML và chia mục, để không lọc mất và không đếm nhầm chữ của KaTeX.
+  drawMathIn(root);
   return { html: root.innerHTML, sections: doc.querySelectorAll("details").length };
 }
 

@@ -30,6 +30,9 @@ export function cleanNoteHtml(html: string) {
       col: ["span"],
       mark: ["data-color"],
       ol: ["start"],
+      // Công thức toán: <span data-math="inline">$...$</span> và <p data-math="block">$$...$$</p>.
+      span: [{ name: "data-math", values: ["inline"] }],
+      p: [{ name: "data-math", values: ["block"] }],
     },
     allowedSchemes: ["http", "https", "mailto"],
     allowedSchemesByTag: { img: ["http", "https"] },
