@@ -278,7 +278,7 @@ export async function generateQuiz(
 ) {
   const questions: QuizQuestion[] = [];
   const unverified: QuizQuestion[] = [];
-  const seen = new Set<string>();
+  const seen = new Set([...(focus.avoid ?? []), ...(focus.missed ?? [])].map((q) => q.trim().toLowerCase()));
   // Đã đủ câu nhưng còn câu chưa dò thấy câu trích: chỉ gọi thêm một lượt, vì mỗi lượt có thể mất hơn 1 phút.
   let replaced = false;
   // Thêm vài lượt dự phòng nếu AI trả câu trùng với lượt trước.

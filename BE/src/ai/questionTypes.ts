@@ -225,12 +225,15 @@ export async function generateMixedQuiz(
   for (const [i, type] of order.entries()) {
     const need = Math.ceil((count - done) / (order.length - i));
     if (need <= 0) break;
+    // Báo cho AI các ý đã hỏi ở dạng trước, để câu dạng này không lộ đáp án câu dạng kia.
+    const used = [...byType.values()].flat().map((q) => q.quote ?? q.question);
+    const nextFocus = { ...focus, avoid: [...(focus.avoid ?? []), ...used].slice(-60) };
     const report = (made: number) => onProgress?.(done + made);
     try {
       const questions =
         type === "choice"
-          ? (await generateQuiz(content, need, report, true, focus)).questions
-          : await generateOneType(type, content, need, focus, report);
+          ? (await generateQuiz(content, need, report, true, nextFocus)).questions
+          : await generateOneType(type, content, need, nextFocus, report);
       byType.set(type, questions);
       done += questions.length;
     } catch (error) {
