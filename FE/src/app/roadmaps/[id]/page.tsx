@@ -7,6 +7,7 @@ import { useJobs } from "@/components/JobsProvider";
 import { RoadmapPlan } from "@/components/RoadmapPlan";
 import { RoadmapStageCard } from "@/components/RoadmapStageCard";
 import { useToast } from "@/components/ToastProvider";
+import { useTitle } from "@/components/PageTitle";
 import { api, errorText, Roadmap } from "@/lib/api";
 
 /** Một lộ trình: các chặng xếp theo thứ tự học, lịch ôn theo ngày thi và các ghi chú gốc. */
@@ -16,6 +17,7 @@ export default function RoadmapPage() {
   const toast = useToast();
   const { doneCount } = useJobs();
   const [roadmap, setRoadmap] = useState<Roadmap | null>(null);
+  useTitle(roadmap?.title);
   const [error, setError] = useState("");
 
   // Tìm hiểu thêm xong ở nền (sau khi rời trang rồi quay lại) thì tự hiện kết quả.

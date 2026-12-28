@@ -25,6 +25,15 @@ export function mathHtml(latex: string, display: boolean, output: "htmlAndMathml
   );
 }
 
+/** Hình xem trước khi đang soạn: ô trống `{}` hiện thành ô vuông. Chỗ không đặt được ô vuông (như \text{}) thì để trống. */
+export function mathPreview(latex: string, display: boolean) {
+  try {
+    return mathHtml(latex.replace(/\{\}/g, "{\\square}"), display);
+  } catch {
+    return mathHtml(latex, display);
+  }
+}
+
 /** Lỗi cú pháp bằng tiếng Việt, null nếu công thức đúng. */
 export function mathError(latex: string) {
   try {

@@ -289,7 +289,8 @@ export type Stats = {
     attempts: number;
     averageScore: number | null;
   }[];
-  recentAttempts: { quizId: string; noteId: string; noteTitle: string; score: number; total: number; submittedAt: string }[];
+  /** noteId, noteTitle là null khi ghi chú không còn được chia sẻ với bạn. */
+  recentAttempts: { quizId: string; noteId: string | null; noteTitle: string | null; score: number; total: number; submittedAt: string }[];
   /** Điểm quiz gộp theo ngày (giờ Việt Nam) và môn trong 12 tuần gần nhất. */
   progress: { date: string; subjectId: string | null; score: number; total: number }[];
 };

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { SubjectBadge } from "@/components/SubjectBadge";
 import { useJobs } from "@/components/JobsProvider";
 import { useSubjects } from "@/components/SubjectsProvider";
@@ -20,13 +20,19 @@ function NotesList() {
   // Có ghi chú vừa được tạo xong từ tài liệu thì tải lại danh sách.
   const { doneCount } = useJobs();
 
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
-  // Trang gắn với bộ lọc đang xem: đổi môn, tab hay từ khóa (kể cả bấm ở thanh bên) thì tự về trang 1.
-  const listKey = `${shared}|${subjectId}|${q}`;
-  const [paging, setPaging] = useState({ key: listKey, page: 1 });
-  const page = paging.key === listKey ? paging.page : 1;
-  const setPage = (n: number) => setPaging({ key: listKey, page: n });
+  // Từ khóa và số trang nằm trên URL: tải lại trang, mở ghi chú rồi quay lại hay gửi link đều giữ nguyên.
+  // Đổi môn, tab hay từ khóa thì URL mới không có số trang nên tự về trang 1.
+  const q = params.get("q") ?? "";
+  const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
+  const [search, setSearch] = useState(q);
+  const urlWith = useCallback((name: string, value: string) => {
+    const next = new URLSearchParams(params);
+    next.delete("page");
+    if (value) next.set(name, value);
+    else next.delete(name);
+    return next.size ? `/notes?${next}` : "/notes";
+  }, [params]);
+  const setPage = useCallback((n: number) => router.push(urlWith("page", n > 1 ? String(n) : ""), { scroll: false }), [router, urlWith]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [meta, setMeta] = useState<ListMeta>({ page: 1, limit: LIMIT, total: 0 });
   const [loadedKey, setLoadedKey] = useState("");
@@ -34,9 +40,10 @@ function NotesList() {
 
   // Debounce 300 ms cho ô tìm kiếm.
   useEffect(() => {
-    const timer = setTimeout(() => setQ(search.trim()), 300);
+    if (search.trim() === q) return;
+    const timer = setTimeout(() => router.replace(urlWith("q", search.trim()), { scroll: false }), 300);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, q, router, urlWith]);
 
   useEffect(() => {
     const query = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
@@ -47,6 +54,8 @@ function NotesList() {
     api<Note[]>(`/notes?${query}`)
       .then((res) => {
         if (cancelled) return;
+        // Link cũ trỏ tới trang không còn (ghi chú đã bớt đi) thì về trang cuối.
+        if (!res.data.length && res.meta!.total) return setPage(Math.ceil(res.meta!.total / LIMIT));
         setNotes(res.data);
         setMeta(res.meta!);
         setError("");
@@ -56,7 +65,7 @@ function NotesList() {
     return () => {
       cancelled = true;
     };
-  }, [subjectId, q, page, shared, doneCount]);
+  }, [subjectId, q, page, shared, doneCount, setPage]);
 
   const currentKey = new URLSearchParams({
     page: String(page),
@@ -135,7 +144,13 @@ function NotesList() {
             {q || subjectId ? "Không tìm thấy ghi chú phù hợp" : shared ? "Chưa ai chia sẻ ghi chú cho bạn" : "Chưa có ghi chú nào"}
           </p>
           <p className="mt-1 text-sm text-muted">
-            {shared ? "Khi bạn bè chia sẻ ghi chú qua email của bạn, ghi chú sẽ hiện ở đây." : "Hãy tạo ghi chú đầu tiên để bắt đầu học cùng AI."}
+            {q
+              ? "Hãy thử từ khóa khác hoặc xóa ô tìm kiếm."
+              : subjectId
+                ? "Môn này chưa có ghi chú. Hãy tạo ghi chú mới hoặc chọn môn khác."
+                : shared
+                  ? "Khi bạn bè chia sẻ ghi chú qua email của bạn, ghi chú sẽ hiện ở đây."
+                  : "Hãy tạo ghi chú đầu tiên để bắt đầu học cùng AI."}
           </p>
         </div>
       )}

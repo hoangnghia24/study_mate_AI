@@ -103,7 +103,9 @@ export default function DashboardPage() {
             {recentAttempts.map((a, i) => (
               <li key={i} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3 text-sm">
                 <div className="min-w-0">
-                  <Link href={`/notes/${a.noteId}`} className="block truncate font-medium hover:text-primary">{a.noteTitle}</Link>
+                  {a.noteId
+                    ? <Link href={`/notes/${a.noteId}`} className="block truncate font-medium hover:text-primary">{a.noteTitle}</Link>
+                    : <span className="block truncate text-muted">Ghi chú không còn được chia sẻ</span>}
                   <p className="text-xs text-muted">{formatDateTime(a.submittedAt)}</p>
                 </div>
                 <span className={`badge shrink-0 ${a.score >= a.total * 0.8 ? "bg-primary-soft text-primary" : "bg-canvas text-muted"}`}>

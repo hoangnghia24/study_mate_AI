@@ -8,7 +8,7 @@ import Image from "@tiptap/extension-image";
 import TextAlign from "@tiptap/extension-text-align";
 import Highlight from "@tiptap/extension-highlight";
 import { ChangeEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { api, errorText } from "@/lib/api";
+import { api, ApiError, errorText } from "@/lib/api";
 import { markMathHtml, pastedMathHtml } from "@/lib/math";
 import { cursorAfterMath, MathBlock, MathEdit, MathInline } from "@/lib/mathNodes";
 import { htmlText, toHtml } from "@/lib/noteHtml";
@@ -70,7 +70,7 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
     ],
     content: markMathHtml(toHtml(value)),
     editorProps: {
-      attributes: { class: "note-body note-editor" },
+      attributes: { class: "note-body note-editor", role: "textbox", "aria-multiline": "true", "aria-label": "Nội dung" },
       transformPastedHTML: markMathHtml,
       handlePaste: (view, event) => {
         const data = event.clipboardData;
@@ -111,7 +111,7 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
       const res = await api<{ url: string }>("/files/images", { method: "POST", body: form });
       editor.chain().focus().setImage({ src: res.data.url, alt: file.name.replace(/\.[^.]+$/, "") }).run();
     } catch (e) {
-      setUploadError(errorText(e));
+      setUploadError(e instanceof ApiError && e.details ? Object.values(e.details).join(" ") : errorText(e));
     } finally {
       setUploading(false);
     }
@@ -135,6 +135,19 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
     const chain = editor!.chain().focus();
     if (value === "p") chain.setParagraph().run();
     else chain.setHeading({ level: Number(value[1]) as 1 | 2 | 3 | 4 }).run();
+  }
+
+  /** Chèn, sửa hoặc gỡ liên kết ở phần chữ đang bôi đen (hay ở liên kết đang đặt con trỏ). */
+  function editLink() {
+    const old: string = editor!.getAttributes("link").href ?? "";
+    const typed = prompt(old ? "Sửa địa chỉ liên kết (để trống để gỡ):" : "Địa chỉ liên kết:", old || "https://")?.trim();
+    if (typed === undefined || (!old && typed === "https://")) return;
+    const chain = editor!.chain().focus().extendMarkRange("link");
+    if (!typed) return void chain.unsetLink().run();
+    const href = /^[a-z][a-z\d+.-]*:/i.test(typed) ? typed : `https://${typed}`;
+    if (!/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(href)) return alert("Liên kết chưa đúng, ví dụ: https://vi.wikipedia.org");
+    if (old || !editor!.state.selection.empty) chain.setLink({ href }).run();
+    else chain.insertContent({ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] }).unsetMark("link").run();
   }
 
   function closeMath() {
@@ -220,6 +233,7 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
         <Btn title="Trích dẫn" active={editor.isActive("blockquote")} onClick={() => editor.chain().focus().toggleBlockquote().run()}>❝</Btn>
         <Btn title="Đường kẻ ngang" onClick={() => editor.chain().focus().setHorizontalRule().run()}>―</Btn>
         <Sep />
+        <Btn title="Chèn, sửa hoặc gỡ liên kết" active={editor.isActive("link")} onClick={editLink}>🔗 Liên kết</Btn>
         <Btn title="Chèn bảng 3×3" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>▦ Bảng</Btn>
         <Btn title="Chèn hình ảnh" onClick={() => fileInput.current?.click()} disabled={uploading}>{uploading ? "Đang tải..." : "🖼 Ảnh"}</Btn>
         <Btn title="Chèn công thức toán (hoặc gõ $x^2$ ngay trong bài)" onClick={() => setMath({ latex: "", display: false })}>∑ Công thức</Btn>

@@ -16,6 +16,7 @@ import { ShareModal } from "@/components/ShareModal";
 import { SubjectBadge } from "@/components/SubjectBadge";
 import { useAuth } from "@/components/AuthProvider";
 import { useSubjects } from "@/components/SubjectsProvider";
+import { useTitle } from "@/components/PageTitle";
 import { useToast } from "@/components/ToastProvider";
 import { AiSummary, api, errorText, isAborted, formatDate, formatDateTime, Note, NoteTopics, QuestionType, Quiz } from "@/lib/api";
 import { noteHtml } from "@/lib/exportFile";
@@ -54,6 +55,8 @@ export default function NoteDetailPage() {
   const linkedQuote = useSearchParams().get("quote");
   const linkedFocus = useMemo(() => (linkedQuote ? { text: linkedQuote } : null), [linkedQuote]);
   const [clickedFocus, setClickedFocus] = useState<QuoteFocus | null>(null);
+
+  useTitle(note?.title);
 
   useEffect(() => {
     api<Note>(`/notes/${id}`).then((res) => setNote(res.data)).catch((e) => setError(errorText(e)));
@@ -170,6 +173,11 @@ export default function NoteDetailPage() {
               <h2 className="font-semibold">✨ Tóm tắt AI</h2>
               {note.aiSummary && <span className="text-[11px] text-muted">{formatDateTime(note.aiSummary.generatedAt)}</span>}
             </div>
+            {note.aiSummary && note.updatedAt > note.aiSummary.generatedAt && (
+              <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs">
+                Ghi chú đã được sửa sau khi có bản tóm tắt này{note.isOwner ? ", bạn nên tóm tắt lại." : "."}
+              </p>
+            )}
             {note.aiSummary ? (
               <ul className="mb-4 list-disc space-y-1.5 pl-5 text-sm">
                 {note.aiSummary.points.map((point, i) => <li key={i}><MathText text={point} /></li>)}
@@ -193,7 +201,7 @@ export default function NoteDetailPage() {
 
           <section className="card p-5">
             <h2 className="font-semibold">📋 Luyện tập với AI</h2>
-            <p className="mb-3 mt-1 text-xs text-muted">{questionCount} câu hỏi{types.length > 1 && `, chia đều cho ${types.length} dạng`}</p>
+            <p className="mb-3 mt-1 text-xs text-muted">{questionCount} câu hỏi{types.length > 1 && (questionCount < types.length ? `, lấy từ ${types.length} dạng đã chọn` : `, chia đều cho ${types.length} dạng`)}</p>
             <label className="mb-1 block text-xs font-medium" htmlFor="question-count">Số câu hỏi</label>
             <div className="mb-2 flex gap-2">
               <input

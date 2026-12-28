@@ -83,11 +83,15 @@ adminRouter.get("/stats", async (_req, res) => {
 
 adminRouter.get("/users", async (req, res) => {
   const { q } = req.query;
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
   const filter = typeof q === "string" && q.trim()
     ? { $or: [{ name: accentInsensitiveRegex(q) }, { email: accentInsensitiveRegex(q) }] }
     : {};
-  const [users, noteCounts] = await Promise.all([
-    User.find(filter).sort({ createdAt: -1 }),
+  const [users, total, noteCounts] = await Promise.all([
+    // Thêm _id để thứ tự luôn cố định, các trang không lặp hay sót người tạo cùng lúc.
+    User.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
+    User.countDocuments(filter),
     Note.aggregate<{ _id: unknown; count: number }>([
       { $match: { deletedAt: null } },
       { $group: { _id: "$owner", count: { $sum: 1 } } },
@@ -99,7 +103,7 @@ adminRouter.get("/users", async (req, res) => {
       notes: counts.get(String(u._id)) ?? 0,
       // Đang chờ quản trị viên gửi link đặt lại mật khẩu.
       resetRequestedAt: u.resetRequestedAt,
-    })) });
+    })), meta: { page, limit, total } });
 });
 
 async function findOtherUser(id: string, me: string) {

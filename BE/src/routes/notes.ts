@@ -318,8 +318,10 @@ notesRouter.delete("/:id/share/:userId", async (req, res) => {
 notesRouter.post("/:id/summary", aiRateLimit, async (req, res) => {
   const note = await findOwnNote(String(req.params.id), req.user!._id);
   assertLongEnough(note);
+  // Lấy giờ trước khi gọi AI: ghi chú được sửa trong lúc AI đang viết thì bản tóm tắt vẫn tính là cũ.
+  const generatedAt = new Date();
   const { points, model } = await summarizeNote(noteText(note.content));
-  const aiSummary = { points, model, generatedAt: new Date() };
+  const aiSummary = { points, model, generatedAt };
   await assertNoteStillExists(note._id);
   await Note.updateOne({ _id: note._id }, { aiSummary }, KEEP_UPDATED_AT);
   res.json({ data: aiSummary });
