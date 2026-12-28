@@ -8,7 +8,7 @@ import { ApiError, assertObjectId, notFound, toJson, validationError } from "../
 import { assertLongEnough, findReadableNote } from "./notes.js";
 import { noteText } from "../utils/noteContent.js";
 import { assertNoteStillExists } from "../utils/noteGuards.js";
-import { isDue, review } from "../utils/schedule.js";
+import { isDue, previewDays, RATINGS, review, type Rating } from "../utils/schedule.js";
 
 /**
  * Công cụ học trên một ghi chú (chủ ghi chú và người được chia sẻ đều dùng được, dữ liệu riêng từng người):
@@ -24,7 +24,15 @@ const deckJson = (deck: DeckDoc) => ({
   model: deck.model,
   createdAt: deck.createdAt,
   updatedAt: deck.updatedAt,
-  cards: deck.cards.map((c) => ({ id: String(c._id), front: c.front, back: c.back, known: c.known, dueAt: c.dueAt, due: isDue(c) })),
+  cards: deck.cards.map((c) => ({
+    id: String(c._id),
+    front: c.front,
+    back: c.back,
+    known: c.known,
+    dueAt: c.dueAt,
+    due: isDue(c),
+    nextDays: previewDays(c),
+  })),
 });
 
 /* ---------- Thẻ ghi nhớ ---------- */
@@ -82,15 +90,18 @@ noteToolsRouter.post("/:id/flashcards/cards", async (req, res) => {
   res.status(201).json({ data: deckJson(deck) });
 });
 
-/** Đánh dấu đã nhớ / chưa nhớ ({known}, tự xếp lịch ôn kế tiếp) hoặc sửa nội dung thẻ ({front, back}). */
+/**
+ * Tự đánh giá khi ôn thẻ ({rating}: again, hard, good, easy; tự xếp lịch ôn kế tiếp) hoặc sửa nội dung thẻ ({front, back}).
+ * Vẫn nhận {known} như trước: true = good, false = again.
+ */
 noteToolsRouter.patch("/:id/flashcards/cards/:cardId", async (req, res) => {
   const deck = await findDeck(String(req.params.id), req.user!._id);
   const card = deck.cards.id(String(req.params.cardId));
   if (!card) throw notFound("flashcard");
-  const known = req.body?.known;
+  const { known, rating = known === true ? "good" : known === false ? "again" : undefined } = req.body ?? {};
   if (req.body?.front !== undefined || req.body?.back !== undefined) card.set(readCardBody(req.body));
-  else if (typeof known === "boolean") card.set(review(card, known));
-  else throw validationError({ known: "known phải là true hoặc false." });
+  else if (RATINGS.includes(rating as Rating)) card.set(review(card, rating as Rating));
+  else throw validationError({ rating: "rating phải là again, hard, good hoặc easy." });
   await deck.save();
   res.json({ data: deckJson(deck) });
 });
@@ -109,7 +120,7 @@ noteToolsRouter.delete("/:id/flashcards/cards/:cardId", async (req, res) => {
 /** Đặt lại toàn bộ thẻ về "chưa nhớ" để ôn lại từ đầu. */
 noteToolsRouter.post("/:id/flashcards/reset", async (req, res) => {
   const deck = await findDeck(String(req.params.id), req.user!._id);
-  deck.cards.forEach((c) => c.set({ known: false, box: 0, dueAt: null }));
+  deck.cards.forEach((c) => c.set({ known: false, dueAt: null, stability: null, difficulty: null, reviewedAt: null, box: 0 }));
   await deck.save();
   res.json({ data: deckJson(deck) });
 });

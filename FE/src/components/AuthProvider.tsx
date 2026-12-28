@@ -9,10 +9,8 @@ type AuthContextValue = {
   /** Không kiểm tra được phiên đăng nhập (mất mạng, máy chủ lỗi): vẫn giữ token để thử lại. */
   sessionError: string;
   retrySession: () => void;
-  login: (email: string, password: string) => Promise<User>;
-  register: (name: string, email: string, password: string) => Promise<User>;
   logout: () => void;
-  /** Dùng token mới sau khi đổi hoặc đặt lại mật khẩu. */
+  /** Dùng token mới sau khi đăng nhập, đăng ký, đổi hoặc đặt lại mật khẩu. */
   applySession: (result: AuthResult) => void;
   setUser: (user: User) => void;
 };
@@ -21,8 +19,6 @@ const AuthContext = createContext<AuthContextValue>({
   user: undefined,
   sessionError: "",
   retrySession: () => {},
-  login: async () => { throw new Error("no provider"); },
-  register: async () => { throw new Error("no provider"); },
   logout: () => {},
   applySession: () => {},
   setUser: () => {},
@@ -78,30 +74,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const finish = useCallback((result: AuthResult) => {
+  const applySession = useCallback((result: AuthResult) => {
     setToken(result.token);
     setUser(result.user);
-    return result.user;
   }, []);
 
-  const login = useCallback(
-    async (email: string, password: string) =>
-      finish((await api<AuthResult>("/auth/login", { method: "POST", body: { email, password } })).data),
-    [finish],
-  );
-
-  const register = useCallback(
-    async (name: string, email: string, password: string) =>
-      finish((await api<AuthResult>("/auth/register", { method: "POST", body: { name, email, password } })).data),
-    [finish],
-  );
-
   const logout = useCallback(() => {
+    // Hủy phiên trên máy chủ; mất mạng thì vẫn đăng xuất ở trình duyệt này.
+    api("/auth/logout", { method: "POST" }).catch(() => {});
     setToken(null);
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, sessionError, retrySession: checkSession, login, register, logout, applySession: finish, setUser }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, sessionError, retrySession: checkSession, logout, applySession, setUser }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

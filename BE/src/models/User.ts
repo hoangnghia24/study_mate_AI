@@ -16,6 +16,15 @@ const userSchema = new Schema(
     resetTokenHash: { type: String, default: null },
     resetExpiresAt: { type: Date, default: null },
     resetRequestedAt: { type: Date, default: null },
+    // Mật khẩu đặt từ trước không đạt yêu cầu hiện tại: web nhắc đổi.
+    weakPassword: { type: Boolean, default: false },
+    // Xác thực hai bước: totpSecret có giá trị là đang bật; totpPending là khóa đang cài đặt, chưa xác nhận.
+    totpSecret: { type: String, default: null },
+    totpPending: { type: String, default: null },
+    // Bước thời gian của mã vừa dùng, để một mã không dùng lại được.
+    totpLastStep: { type: Number, default: 0 },
+    // Mã khôi phục dùng một lần (chỉ lưu mã băm).
+    recoveryCodeHashes: { type: [String], default: [] },
   },
   { timestamps: true },
 );

@@ -4,7 +4,7 @@ import { FlashcardDeck } from "../models/FlashcardDeck.js";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { notFound, validationError } from "../utils/http.js";
-import { isDue } from "../utils/schedule.js";
+import { isDue, previewDays } from "../utils/schedule.js";
 
 /** Ôn câu sai: gom các câu trả lời sai ở mọi quiz của người học để luyện lại. */
 export const reviewRouter = Router();
@@ -73,6 +73,7 @@ export async function findDueCards(owner: Types.ObjectId) {
         front: c.front,
         back: c.back,
         dueAt: c.dueAt ?? null,
+        nextDays: previewDays(c, now),
       }));
     })
     // Thẻ quá hạn lâu nhất trước, thẻ mới sau cùng.
