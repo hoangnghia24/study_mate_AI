@@ -78,6 +78,19 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 - **Thùng rác**: ghi chú đã xóa giữ 30 ngày, khôi phục thì quiz, thẻ và hỏi đáp trở lại.
 - **Menu thu gọn** (☰) trên điện thoại.
 
+## Dạng câu hỏi và phần yếu
+
+- **Bốn dạng câu hỏi**, chọn một hoặc nhiều khi tạo quiz: trắc nghiệm, đúng/sai, điền từ, trả lời ngắn. Số câu chia đều cho các dạng.
+  Mỗi dạng là một lượt gọi AI riêng nên quiz nhiều dạng luôn chạy nền.
+- **Chấm điểm**: điền từ so chữ, không phân biệt hoa thường và dấu câu; gõ hoàn toàn không dấu cũng được, gõ sai dấu thì tính là sai.
+  Trả lời ngắn do AI so với đáp án mẫu, mỗi câu một lượt. AI tắt hoặc quá 90 giây thì vẫn nộp được bài, câu chưa chấm tạm tính sai và có ghi rõ.
+  Người học luôn bấm được "Tính câu này là đúng/sai" ở câu gõ chữ, điểm đổi theo.
+- **📉 Phần yếu** (`/review/weak`): AI gắn chủ đề cho mỗi câu khi tạo quiz. Trang này xếp các chủ đề hay sai, tính theo kết quả mới nhất của
+  tối đa 10 câu gần đây mỗi chủ đề, dưới 70% đúng là "Cần luyện". Bấm tạo quiz thì AI chỉ hỏi về các chủ đề đã chọn, tránh các câu đã có.
+  Câu tạo trước khi có tính năng này chưa có chủ đề, bấm "Để AI xếp chủ đề" để bổ sung.
+- Câu đúng/sai: AI viết cả bản đúng và bản sai của một ý, code chọn ngẫu nhiên bản được hỏi. Câu điền từ: AI viết câu đầy đủ, code tạo chỗ trống
+  và chỉ nhận đáp án có thật trong ghi chú. Làm vậy vì model nhỏ hay ghi nhầm đáp án của hai dạng này.
+
 ## Trình soạn thảo ghi chú (v1.3)
 
 - Thanh công cụ: kiểu đoạn (đoạn văn, tiêu đề 1–4), phông chữ, cỡ chữ, màu chữ, tô nền, in đậm/nghiêng/gạch chân/gạch ngang,
@@ -133,14 +146,15 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | POST | `/notes/:id/summary` | Tạo lại tóm tắt AI |
 | POST | `/notes/:id/share` | Chia sẻ cho tài khoản khác (`{email}`), chỉ chủ ghi chú |
 | DELETE | `/notes/:id/share/:userId` | Bỏ chia sẻ (chủ ghi chú, hoặc người nhận tự rời) |
-| POST | `/notes/:id/quizzes` | Tạo quiz bằng AI, `{count}` = số câu 1–100 (mặc định 5). Đến 10 câu trả 201 kèm quiz; trên 10 câu chạy nền, trả 202 kèm job |
+| POST | `/notes/:id/quizzes` | Tạo quiz bằng AI: `{count, types?, topics?}`. `count` 1–100 (mặc định 5); `types` gồm `choice`, `truefalse`, `fill`, `short` (mặc định chỉ `choice`); `topics` = chỉ hỏi các chủ đề này (quiz phần yếu). Đến 10 câu một dạng trả 201 kèm quiz; trên 10 câu hoặc nhiều dạng thì chạy nền, trả 202 kèm job |
 | GET | `/notes/quiz-jobs/:jobId` | Tiến độ tạo quiz lớn (`status`, `progress`, `message`, `quizId` khi xong) |
 | GET | `/quizzes?noteId=` | Lịch sử quiz của ghi chú |
 | GET, DELETE | `/quizzes/:id` | Chi tiết quiz (không có đáp án) / xóa quiz |
 | GET | `/quizzes/:id/attempts/:index` | Xem lại một lần làm (có đáp án và giải thích) |
 | GET | `/quizzes/:id/questions` | Câu hỏi kèm đáp án, để sửa hoặc xuất file |
-| PATCH, DELETE | `/quizzes/:id/questions/:questionId` | Báo sai `{flagged}` hoặc sửa `{question, options, correctKey, explanation}` / xóa câu |
-| POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |
+| PATCH, DELETE | `/quizzes/:id/questions/:questionId` | Báo sai `{flagged}` hoặc sửa `{question, explanation}` kèm `{options, correctKey}` (trắc nghiệm), `{correctKey}` (đúng/sai), `{acceptedAnswers}` (điền từ, trả lời ngắn) / xóa câu |
+| POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm: `{answers: [{questionId, selectedKey}]}`, câu gõ chữ thì gửi `text` thay cho `selectedKey` |
+| PATCH | `/quizzes/:id/attempts/:index/answers/:questionId` | Người học tự chấm lại câu gõ chữ `{isCorrect}`; bài thi thử dùng `/exams/:id/questions/:questionId` |
 | GET, POST | `/notes/:id/flashcards` | Bộ thẻ ghi nhớ của tôi (null nếu chưa có) / AI tạo bộ thẻ mới `{count}` 5–20 (mặc định 10), thay bộ cũ |
 | POST | `/notes/:id/flashcards/cards` | Tự thêm thẻ `{front, back}` |
 | PATCH, DELETE | `/notes/:id/flashcards/cards/:cardId` | Đánh dấu `{known}` (tính ngày ôn kế tiếp) hoặc sửa `{front, back}` / xóa thẻ |
@@ -149,10 +163,12 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET, POST, DELETE | `/notes/:id/questions` | Lịch sử hỏi đáp (20 câu gần nhất) / hỏi AI `{question}` 3–500 ký tự, trả `{answer, found}` / xóa lịch sử |
 | GET, POST, DELETE | `/subjects/:id/questions` | Lịch sử / hỏi AI trên cả môn, trả kèm `sources` / xóa lịch sử |
 | GET, POST | `/exams` | Các bài thi thử / tạo bài `{noteIds, count, minutes}`; `GET /exams/sources` liệt kê ghi chú có câu hỏi |
-| GET, DELETE | `/exams/:id` | Xem / xóa bài thi; `POST /exams/:id/submit` nộp `{answers: {questionId: key}}` |
+| GET, DELETE | `/exams/:id` | Xem / xóa bài thi; `POST /exams/:id/submit` nộp `{answers: {questionId: key hoặc chữ đã gõ}}` |
 | GET, DELETE | `/jobs`, `/jobs/:id` | Việc nền của tôi / bỏ việc đã xong khỏi danh sách |
 | GET | `/review/mistakes?noteId=` | Câu đang sai ở lần làm quiz gần nhất (không kèm đáp án), `meta.notes` đếm theo ghi chú |
-| POST | `/review/mistakes/:questionId` | Trả lời lại `{selectedKey}`, trả đáp án đúng và giải thích; đúng thì câu rời khỏi danh sách |
+| POST | `/review/mistakes/:questionId` | Trả lời lại `{selectedKey}` hoặc `{text}`, hoặc tự chấm là đúng `{selfCorrect: true}`; trả đáp án đúng và giải thích; đúng thì câu rời khỏi danh sách |
+| GET | `/review/topics?noteId=` | Kết quả theo chủ đề của từng ghi chú (`topic`, `total`, `wrong`, `weak`), `untagged` = số câu chưa có chủ đề |
+| POST | `/review/topics/:noteId/classify` | AI xếp chủ đề cho các câu chưa có (tối đa 40 câu mỗi lần) |
 | GET | `/stats` | Thống kê cá nhân trang Tổng quan: số ghi chú, quiz, điểm trung bình theo môn, số câu sai cần ôn |
 | GET | `/admin/stats` | (admin) Số tài khoản, ghi chú, quiz, lượt làm, biểu đồ 14 ngày, người học tích cực |
 | GET | `/admin/users?q=` | (admin) Danh sách / tìm tài khoản |

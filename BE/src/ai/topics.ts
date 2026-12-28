@@ -20,6 +20,13 @@ export const topicKey = (topic: string) => topic.normalize("NFC").trim().replace
 export const topicSchema = (focus: QuizFocus = {}) =>
   focus.topics?.length ? { type: "string", enum: focus.topics } : { type: "string" };
 
+/**
+ * Bắt AI liệt kê các phần của ghi chú trước khi viết câu hỏi (đặt đầu JSON).
+ * Không có bước này thì qwen2.5:3b gắn mọi câu cùng một chủ đề là tên cả bài.
+ */
+export const topicListSchema = (focus: QuizFocus = {}): Record<string, object> =>
+  focus.topics?.length ? {} : { topics: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 8 } };
+
 /** Tên chủ đề gọn; trùng chủ đề đã có thì dùng lại đúng cách viết cũ. AI trả sai kiểu thì để trống. */
 export function cleanTopic(raw: unknown, focus: QuizFocus = {}): string {
   if (typeof raw !== "string") return "";
@@ -37,7 +44,11 @@ export function topicRule(focus: QuizFocus = {}): string {
     );
   }
   const known = focus.knownTopics?.length ? `Ưu tiên dùng lại các tên đã có nếu hợp: ${focus.knownTopics.map((t) => `"${t}"`).join(", ")}. ` : "";
-  return "topic là tên phần kiến thức nhỏ mà câu hỏi thuộc về, 2 đến 6 từ, không dùng tên chung của cả bài; các câu về cùng một phần dùng chung một topic. " + known;
+  return (
+    "Đầu tiên liệt kê vào topics tên các phần kiến thức khác nhau trong ghi chú, mỗi tên 2 đến 6 từ, không dùng tên chung của cả bài. " +
+    known +
+    "topic của mỗi câu là một tên trong topics, đúng với nội dung câu đó. "
+  );
 }
 
 /** Danh sách câu không được hỏi lại và câu đã làm sai, gắn vào cuối ghi chú gửi AI. `created` là các câu vừa tạo ở lượt trước. */

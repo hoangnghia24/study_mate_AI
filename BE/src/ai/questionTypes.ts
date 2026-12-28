@@ -9,7 +9,7 @@ import {
   QUIZ_BATCH, QUIZ_TIMEOUT_MS, QUOTE_FIRST_RULE, type QuizQuestion, splitForQuiz, withRetry,
 } from "./index.js";
 import { locateQuote } from "./quote.js";
-import { avoidText, cleanTopic, type QuizFocus, topicRule, topicSchema } from "./topics.js";
+import { avoidText, cleanTopic, type QuizFocus, topicListSchema, topicRule, topicSchema } from "./topics.js";
 
 type TextType = Exclude<QuestionType, "choice">;
 
@@ -31,9 +31,10 @@ const schemaFor = (type: TextType, count: number, focus: QuizFocus) => {
   return {
     type: "object",
     properties: {
+      ...topicListSchema(focus),
       questions: { type: "array", minItems: count, maxItems: count, items: { type: "object", properties, required: Object.keys(properties) } },
     },
-    required: ["questions"],
+    required: [...Object.keys(topicListSchema(focus)), "questions"],
   };
 };
 
@@ -41,7 +42,7 @@ function rulesFor(type: TextType, count: number) {
   if (type === "truefalse") {
     return (
       `Bạn chọn đúng ${count} ý quan trọng khác nhau trong ghi chú học tập để làm câu đúng/sai. Với mỗi ý: ` +
-      "fact là một câu khẳng định ngắn, đầy đủ, đúng với ghi chú. " +
+      "fact là đúng một câu khẳng định dưới 25 từ, đầy đủ, đúng với ghi chú. " +
       "wrongVersion là chính câu đó nhưng đổi một chi tiết quan trọng (tên gọi, con số, nơi chốn hoặc vai trò) thành chi tiết khác, " +
       "để câu trở thành sai so với ghi chú; giữ nguyên phần còn lại, không thêm từ \"không\". "
     );
@@ -49,7 +50,7 @@ function rulesFor(type: TextType, count: number) {
   if (type === "fill") {
     return (
       `Bạn chọn đúng ${count} ý quan trọng khác nhau trong ghi chú học tập để làm câu điền từ. Với mỗi ý: ` +
-      "sentence là một câu khẳng định ngắn, đầy đủ, đúng với ghi chú. " +
+      "sentence là đúng một câu khẳng định dưới 25 từ, đầy đủ, đúng với ghi chú. " +
       "answer là thuật ngữ, tên gọi hoặc con số quan trọng nhất trong sentence, 1 đến 4 từ, chép y nguyên từ sentence và lấy trọn cả cụm từ. " +
       "Khi che answer đi, phần còn lại của sentence phải đủ dữ kiện để chỉ có một đáp án, nên answer chỉ xuất hiện một lần trong sentence. " +
       "alternatives là các cách viết khác của chính answer như tên viết tắt hoặc tên tiếng Anh; không có thì để mảng rỗng. "
@@ -62,6 +63,35 @@ function rulesFor(type: TextType, count: number) {
   );
 }
 
+const sentences = (text: string) => text.normalize("NFC").trim().split(/(?<=[.!?…;])\s+/);
+
+/** Hai từ chỉ lệch nhau tối đa một ký tự, ví dụ "carbon" và "cacbon". */
+function almostSame(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let start = 0;
+  while (start < Math.min(a.length, b.length) && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++;
+  return Math.max(a.length, b.length) - start - end <= 1;
+}
+
+/**
+ * Lấy đúng cặp câu khác nhau giữa bản đúng và bản sai (AI hay chép cả đoạn dài rồi chỉ sửa một câu).
+ * Trả null nếu bản "sai" không chắc là sai: chép nguyên từ ghi chú, hoặc chỉ khác cách viết của một từ.
+ */
+export function differingSentences(fact: string, wrong: string, content: string): [string, string] | null {
+  const facts = sentences(fact);
+  const wrongs = sentences(wrong);
+  if (facts.length !== wrongs.length) return null;
+  const at = facts.findIndex((s, i) => normalizeAnswer(s) !== normalizeAnswer(wrongs[i]));
+  if (at < 0 || ` ${normalizeAnswer(content)} `.includes(` ${normalizeAnswer(wrongs[at])} `)) return null;
+  const a = normalizeAnswer(facts[at]).split(" ");
+  const b = normalizeAnswer(wrongs[at]).split(" ");
+  const changed = a.length === b.length ? a.flatMap((word, i) => (word === b[i] ? [] : [i])) : [];
+  if (changed.length === 1 && !/\d/.test(a[changed[0]]) && almostSame(a[changed[0]], b[changed[0]])) return null;
+  return [facts[at], wrongs[at]];
+}
+
 /** Đổi một câu AI trả về thành câu hỏi hợp lệ, hoặc null nếu câu hỏng (bỏ riêng câu đó, không bỏ cả lượt). */
 export function parseQuestion(type: TextType, raw: unknown, content: string, focus: QuizFocus = {}): QuizQuestion | null {
   const q = (raw ?? {}) as Record<string, unknown>;
@@ -70,9 +100,9 @@ export function parseQuestion(type: TextType, raw: unknown, content: string, foc
   // Model nhỏ hay ghi nhầm câu nào đúng, câu nào sai. Nên AI viết cả hai bản, còn code chọn bản nào được hỏi.
   if (type === "truefalse") {
     if (!isText(q.fact) || !isText(q.wrongVersion)) return null;
-    const fact = q.fact.trim().slice(0, 1000);
-    const wrong = q.wrongVersion.trim().slice(0, 1000);
-    if (normalizeAnswer(fact) === normalizeAnswer(wrong)) return null;
+    const pair = differingSentences(q.fact.slice(0, 2000), q.wrongVersion.slice(0, 2000), content);
+    if (!pair) return null;
+    const [fact, wrong] = pair;
     const vietnamese = isVietnamese(content);
     const askFact = Math.random() < 0.5;
     return {
@@ -95,13 +125,14 @@ export function parseQuestion(type: TextType, raw: unknown, content: string, foc
 
   // Điền từ: AI viết câu đầy đủ, code tạo chỗ trống nên chắc chắn đáp án khớp với câu.
   if (!isText(q.sentence)) return null;
-  const sentence = q.sentence.normalize("NFC").trim().slice(0, 1000);
   const answer = q.answer.normalize("NFC").trim().replace(/[.,;:]+$/, "");
   const wanted = normalizeAnswer(answer);
   // Đáp án ngắn, có thật trong ghi chú và xuất hiện đúng một lần (trọn từ) trong câu.
   if (!wanted || answer.length > FILL_MAX || !` ${normalizeAnswer(content)} `.includes(` ${wanted} `)) return null;
   const pattern = answer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const parts = sentence.split(new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu"));
+  const blank = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu");
+  // AI chép cả đoạn thì chỉ lấy câu có đáp án.
+  const parts = (sentences(q.sentence.slice(0, 2000)).find((s) => blank.test(s)) ?? "").split(blank);
   if (parts.length !== 2 || normalizeAnswer(parts.join(" ")).length < 10) return null;
   const question = parts.join(BLANK);
   const others = Array.isArray(q.alternatives) ? q.alternatives.filter(isText).map((a) => a.trim().slice(0, FILL_MAX)) : [];

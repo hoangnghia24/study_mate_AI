@@ -4,7 +4,7 @@
  */
 import { config } from "../config.js";
 import { locateQuote } from "./quote.js";
-import { avoidText, cleanTopic, type QuizFocus, topicRule, topicSchema } from "./topics.js";
+import { avoidText, cleanTopic, type QuizFocus, topicListSchema, topicRule, topicSchema } from "./topics.js";
 
 export type AiErrorCode = "AI_INVALID_OUTPUT" | "AI_UNAVAILABLE" | "AI_TIMEOUT";
 
@@ -57,6 +57,7 @@ export const QUIZ_BATCH = 10;
 const quizSchema = (count: number, focus?: QuizFocus) => ({
   type: "object",
   properties: {
+    ...topicListSchema(focus),
     questions: {
       type: "array",
       minItems: count,
@@ -85,7 +86,7 @@ const quizSchema = (count: number, focus?: QuizFocus) => ({
       },
     },
   },
-  required: ["questions"],
+  required: [...Object.keys(topicListSchema(focus)), "questions"],
 });
 
 const keyPointsSchema = {
