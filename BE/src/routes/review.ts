@@ -141,6 +141,7 @@ reviewRouter.post("/mistakes/:questionId", async (req, res) => {
       gradedBy: graded.gradedBy ?? null,
       feedback: "feedback" in graded ? graded.feedback : "",
       explanation: question.explanation,
+      quote: question.quote,
     },
   });
 });

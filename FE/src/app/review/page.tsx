@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { QuestionQuote } from "@/components/SourceQuote";
 import { useToast } from "@/components/ToastProvider";
 import { AnswerInput } from "@/components/AnswerInput";
 import { TypedAnswer } from "@/components/QuizResults";
@@ -188,6 +189,7 @@ export default function ReviewPage() {
                         {result.isCorrect ? "✓ Chính xác! Câu này đã được đánh dấu đã thuộc." : `✗ Chưa đúng.${result.correctKey ? ` Đáp án đúng: ${result.correctKey}` : ""}`}
                       </p>
                       {result.explanation && <p className="mt-1 text-ink">{result.explanation}</p>}
+                      <QuestionQuote quote={result.quote} noteId={m.noteId} />
                       {result.text && !result.isCorrect && (
                         <button onClick={() => markCorrect(m)} className="mr-3 mt-2 font-semibold text-primary underline">Tính câu này là đúng</button>
                       )}

@@ -75,6 +75,8 @@ export type FullQuestion = {
   /** Câu gõ chữ: đáp án mẫu đứng đầu, sau đó là các cách viết khác được chấp nhận. */
   acceptedAnswers: string[];
   explanation: string;
+  /** Câu trong ghi chú chứa đáp án. null: AI không trích được câu có thật; không có: câu tạo trước tính năng này. */
+  quote?: string | null;
   flagged: boolean;
 };
 
@@ -99,9 +101,13 @@ export type QuestionResult = {
   feedback: string;
   isCorrect: boolean;
   explanation: string;
+  /** Câu trong ghi chú chứa đáp án. null: AI không trích được câu có thật; không có: câu tạo trước tính năng này. */
+  quote?: string | null;
   /** Câu hỏi đã được sửa sau lần làm này. */
   edited?: boolean;
   noteTitle?: string;
+  /** Chỉ có ở bài thi thử (trộn câu từ nhiều ghi chú). */
+  noteId?: string;
 };
 
 export type SubmitResult = {
@@ -135,7 +141,7 @@ export type ExamSummary = {
 /** Bài thi: chỉ có đáp án sau khi nộp. */
 export type Exam = Omit<ExamSummary, "notes"> & {
   questions: ({ id: string; noteTitle: string; type: QuestionType; question: string; options: QuizOption[] } & Partial<
-    Pick<QuestionResult, "selectedKey" | "correctKey" | "text" | "acceptedAnswers" | "gradedBy" | "feedback" | "isCorrect" | "explanation">
+    Pick<QuestionResult, "selectedKey" | "correctKey" | "text" | "acceptedAnswers" | "gradedBy" | "feedback" | "isCorrect" | "explanation" | "quote" | "noteId">
   >)[];
 };
 
@@ -236,6 +242,8 @@ export type AiQuestion = {
   found: boolean;
   /** Các ghi chú AI đã dùng (chỉ có khi hỏi theo môn). */
   sources?: { noteId: string; title: string }[];
+  /** Các câu trong ghi chú mà câu trả lời dựa vào (đã dò thấy thật). Không có: câu hỏi cũ. */
+  quotes?: { noteId: string; text: string }[];
   createdAt: string;
 };
 
@@ -255,7 +263,7 @@ export type Mistake = {
 
 export type MistakeResult = Pick<
   QuestionResult,
-  "questionId" | "selectedKey" | "text" | "correctKey" | "acceptedAnswers" | "gradedBy" | "feedback" | "isCorrect" | "explanation"
+  "questionId" | "selectedKey" | "text" | "correctKey" | "acceptedAnswers" | "gradedBy" | "feedback" | "isCorrect" | "explanation" | "quote"
 >;
 
 /** Kết quả theo chủ đề của một ghi chú, để tìm phần yếu. */

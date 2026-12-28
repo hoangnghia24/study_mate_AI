@@ -14,6 +14,9 @@ const examSchema = new Schema({
       correctKey: String,
       acceptedAnswers: { type: [String], default: undefined },
       explanation: String,
+      // Câu trích trong ghi chú gốc (xem Quiz.ts) và ghi chú để mở lại.
+      quote: String,
+      noteId: String,
       // null nếu người học bỏ trống.
       selectedKey: { type: String, default: null },
       ...typedAnswerFields,

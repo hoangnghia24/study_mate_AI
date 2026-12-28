@@ -20,6 +20,8 @@ const questionSchema = new Schema({
   // Chỉ có ở câu gõ chữ: đáp án mẫu đứng đầu, sau đó là các cách viết khác được chấp nhận.
   acceptedAnswers: { type: [String], default: undefined },
   explanation: { type: String, default: "" },
+  // Câu trong ghi chú chứa đáp án. null: AI không trích được câu có thật; không có trường: câu tạo trước khi có tính năng này.
+  quote: { type: String },
   // Lần cuối người học trả lời đúng câu này ở trang "Ôn câu sai" (câu sai sau thời điểm này lại hiện ra).
   masteredAt: { type: Date, default: null },
   // Người học báo câu này sai: không đưa vào "Ôn câu sai" và thi thử.

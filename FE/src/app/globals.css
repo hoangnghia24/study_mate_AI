@@ -78,6 +78,7 @@ body {
 .note-body code { background: var(--color-canvas); border-radius: 4px; padding: 0 4px; font-size: 0.9em; }
 .note-body pre { background: var(--color-canvas); border-radius: 8px; padding: 0.8em 1em; overflow-x: auto; }
 .note-body mark { border-radius: 3px; padding: 0 2px; }
+.note-body mark.quote-hit { background: var(--color-warm); color: inherit; padding: 0; }
 .note-body img { max-width: 100%; height: auto; border-radius: 8px; display: inline-block; }
 .note-body table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0.8em 0; }
 .note-body th,

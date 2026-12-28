@@ -44,6 +44,7 @@ export default function AttemptPage() {
         results={attempt.results}
         quizId={id}
         regradePath={(questionId) => `/quizzes/${id}/attempts/${index}/answers/${questionId}`}
+        noteId={attempt.noteId}
         flagged={quiz.questions.filter((q) => q.flagged).map((q) => q.id)}
       />
     </div>

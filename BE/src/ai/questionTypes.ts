@@ -6,8 +6,9 @@ import { config } from "../config.js";
 import { matchesText, normalizeAnswer } from "../quiz/textMatch.js";
 import {
   AiError, callOllama, generateQuiz, isText, isVietnamese, languageRule, NOTE_CTX, QUESTION_TYPES, type QuestionType,
-  QUIZ_BATCH, QUIZ_TIMEOUT_MS, type QuizQuestion, splitForQuiz, withRetry,
+  QUIZ_BATCH, QUIZ_TIMEOUT_MS, QUOTE_FIRST_RULE, type QuizQuestion, splitForQuiz, withRetry,
 } from "./index.js";
+import { locateQuote } from "./quote.js";
 import { avoidText, cleanTopic, type QuizFocus, topicRule, topicSchema } from "./topics.js";
 
 type TextType = Exclude<QuestionType, "choice">;
@@ -26,7 +27,7 @@ const FIELDS: Record<TextType, Record<string, object>> = {
 };
 
 const schemaFor = (type: TextType, count: number, focus: QuizFocus) => {
-  const properties = { topic: topicSchema(focus), ...FIELDS[type] };
+  const properties = { quote: { type: "string" }, topic: topicSchema(focus), ...FIELDS[type] };
   return {
     type: "object",
     properties: {
@@ -64,6 +65,7 @@ function rulesFor(type: TextType, count: number) {
 /** Đổi một câu AI trả về thành câu hỏi hợp lệ, hoặc null nếu câu hỏng (bỏ riêng câu đó, không bỏ cả lượt). */
 export function parseQuestion(type: TextType, raw: unknown, content: string, focus: QuizFocus = {}): QuizQuestion | null {
   const q = (raw ?? {}) as Record<string, unknown>;
+  const quote = locateQuote(content, q.quote);
 
   // Model nhỏ hay ghi nhầm câu nào đúng, câu nào sai. Nên AI viết cả hai bản, còn code chọn bản nào được hỏi.
   if (type === "truefalse") {
@@ -80,10 +82,11 @@ export function parseQuestion(type: TextType, raw: unknown, content: string, foc
       options: [{ key: "A", text: vietnamese ? "Đúng" : "True" }, { key: "B", text: vietnamese ? "Sai" : "False" }],
       correctKey: askFact ? "A" : "B",
       explanation: askFact ? "" : `${vietnamese ? "Đúng ra là" : "The correct statement is"}: ${fact}`,
+      quote,
     };
   }
 
-  const base = { type, topic: cleanTopic(q.topic, focus), options: [], explanation: "" };
+  const base = { type, topic: cleanTopic(q.topic, focus), options: [], explanation: "", quote };
   if (!isText(q.answer)) return null;
   if (type === "short") {
     if (!isText(q.question)) return null;
@@ -119,7 +122,7 @@ async function generateOneType(type: TextType, content: string, count: number, f
     const batch = await withRetry(
       () =>
         callOllama(
-          rulesFor(type, need) + "Chỉ dùng nội dung ghi chú, không trùng câu hỏi. " + topicRule(focus) + languageRule(content),
+          rulesFor(type, need) + QUOTE_FIRST_RULE + "rồi mới viết các phần còn lại dựa vào câu đó. Chỉ dùng nội dung ghi chú, không trùng câu hỏi. " + topicRule(focus) + languageRule(content),
           sections[round % sections.length] + avoidText(questions.map((q) => q.question), focus),
           schemaFor(type, need, focus),
           NOTE_CTX,

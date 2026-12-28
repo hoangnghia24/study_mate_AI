@@ -95,6 +95,8 @@ export default function ExamPage() {
       feedback: q.feedback ?? "",
       isCorrect: q.isCorrect!,
       explanation: q.explanation ?? "",
+      quote: q.quote,
+      noteId: q.noteId,
     }));
     return (
       <div>

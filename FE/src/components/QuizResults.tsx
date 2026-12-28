@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, errorText, isTextType, type QuestionResult, TYPE_NAME } from "@/lib/api";
+import { QuestionQuote } from "./SourceQuote";
 import { useToast } from "./ToastProvider";
 
 /** Câu gõ chữ: câu trả lời của người học, đáp án mẫu và nhận xét của AI. */
@@ -25,13 +26,15 @@ export function TypedAnswer({ result: r }: { result: Pick<QuestionResult, "text"
 }
 
 /** Điểm số và giải thích từng câu. Có `quizId` thì cho báo câu sai; có `regradePath` thì cho tự chấm lại câu gõ chữ. */
-export function QuizResults({ score: initialScore, total, results: initialResults, quizId, regradePath, flagged = [] }: {
+export function QuizResults({ score: initialScore, total, results: initialResults, quizId, noteId, regradePath, flagged = [] }: {
   score: number;
   total: number;
   results: QuestionResult[];
   quizId?: string;
   /** Đường dẫn API nhận {isCorrect} cho một câu. */
   regradePath?: (questionId: string) => string;
+  /** Ghi chú của quiz. Bài thi thử trộn nhiều ghi chú thì mỗi câu tự có noteId. */
+  noteId?: string;
   /** Id các câu đã bị báo sai từ trước. */
   flagged?: string[];
 }) {
@@ -126,6 +129,7 @@ export function QuizResults({ score: initialScore, total, results: initialResult
               })}
             </ul>
             {r.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere">{r.explanation}</p>}
+            <QuestionQuote quote={r.quote} noteId={r.noteId ?? noteId} />
             {r.edited && <p className="mt-2 text-xs text-warning">Câu này đã được sửa sau lần làm, đáp án có thể khác lúc bạn làm.</p>}
           </div>
         ))}

@@ -1,7 +1,8 @@
 "use client";
 
 import DOMPurify from "dompurify";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { markQuote } from "@/lib/findQuote";
 import { toHtml } from "@/lib/noteHtml";
 
 /** Cấp của một khối có thể thu gọn: tiêu đề 1–4, hoặc 5 cho đoạn chỉ gồm chữ in đậm (như "**Phần 1:**"). */
@@ -54,29 +55,47 @@ function groupSections(doc: Document, nodes: Element[]): Element[] {
   return out;
 }
 
-function buildHtml(content: string) {
+function buildHtml(content: string, quote?: string) {
   const clean = DOMPurify.sanitize(toHtml(content), { ADD_ATTR: ["target"] });
   const doc = new DOMParser().parseFromString(`<div>${clean}</div>`, "text/html");
   const root = doc.body.firstElementChild!;
   const grouped = groupSections(doc, Array.from(root.children));
   root.replaceChildren(...grouped);
-  return { html: root.innerHTML, sections: doc.querySelectorAll("details").length };
+  const quoteFound = quote ? markQuote(root, quote) : false;
+  return { html: root.innerHTML, sections: doc.querySelectorAll("details").length, quoteFound };
 }
 
-/** Hiển thị nội dung ghi chú (định dạng, bảng, ảnh) với nút thu gọn từng mục. */
-export function NoteContent({ content }: { content: string }) {
+/** Câu trích cần tô nổi bật. Mỗi lần bấm là một object mới, nên bấm lại cùng một câu vẫn cuộn tới. */
+export type QuoteFocus = { text: string };
+
+/** Hiển thị nội dung ghi chú (định dạng, bảng, ảnh) với nút thu gọn từng mục; có `focus` thì tô và cuộn tới câu đó. */
+export function NoteContent({ content, focus }: { content: string; focus?: QuoteFocus | null }) {
+  const card = useRef<HTMLElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const { html, sections } = useMemo(
-    () => (typeof window === "undefined" ? { html: "", sections: 0 } : buildHtml(content)),
-    [content],
+  const quote = focus?.text;
+  const { html, sections, quoteFound } = useMemo(
+    () => (typeof window === "undefined" ? { html: "", sections: 0, quoteFound: false } : buildHtml(content, quote)),
+    [content, quote],
   );
+
+  useEffect(() => {
+    if (!focus) return;
+    const hit = box.current?.querySelector("mark.quote-hit");
+    // Câu trích có thể nằm trong mục đang thu gọn.
+    for (let el = hit?.closest("details"); el; el = el.parentElement?.closest("details")) el.open = true;
+    if (hit) hit.scrollIntoView({ behavior: "smooth", block: "center" });
+    else card.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [focus, html]);
 
   function setAll(open: boolean) {
     box.current?.querySelectorAll("details").forEach((d) => (d.open = open));
   }
 
   return (
-    <article className="card p-6">
+    <article ref={card} className="card p-6">
+      {quote && !quoteFound && (
+        <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-warning">Ghi chú không còn câu trích này, có thể ghi chú đã được sửa.</p>
+      )}
       {sections > 0 && (
         <div className="mb-3 flex justify-end gap-2 border-b border-line pb-3 text-xs">
           <button type="button" onClick={() => setAll(false)} className="btn-outline px-3 py-1 text-xs">▸ Thu gọn tất cả</button>

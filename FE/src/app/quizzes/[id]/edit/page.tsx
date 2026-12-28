@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { ExportMenu } from "@/components/ExportMenu";
+import { QuestionQuote } from "@/components/SourceQuote";
 import { useToast } from "@/components/ToastProvider";
 import { api, ApiError, errorText, FullQuestion, isTextType, Note, TYPE_NAME } from "@/lib/api";
 import { quizHtml } from "@/lib/exportFile";
@@ -187,6 +188,7 @@ export default function EditQuizPage() {
                 </ul>
                 {isTextType(q.type) && <p className="mt-2 text-sm font-medium text-success wrap-anywhere">✓ {q.acceptedAnswers.join(" / ")}</p>}
                 {q.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere">{q.explanation}</p>}
+                <QuestionQuote quote={q.quote} noteId={quiz.noteId} />
               </>
             )}
           </li>

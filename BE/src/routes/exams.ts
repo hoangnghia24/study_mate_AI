@@ -76,6 +76,8 @@ function examJson(exam: ExamDoc) {
         feedback: q.feedback ?? "",
         isCorrect: storedCorrect(q, q),
         explanation: q.explanation,
+        quote: q.quote,
+        noteId: q.noteId,
       }),
     })),
   };
@@ -129,6 +131,8 @@ examsRouter.post("/", async (req, res) => {
       correctKey: q.correctKey,
       acceptedAnswers: q.acceptedAnswers,
       explanation: q.explanation,
+      quote: q.quote,
+      noteId: n.noteId,
     })),
   );
   if (!all.length) throw validationError({ noteIds: "Các ghi chú đã chọn chưa có câu hỏi quiz nào." });

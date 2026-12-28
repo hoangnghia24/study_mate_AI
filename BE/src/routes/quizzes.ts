@@ -14,7 +14,7 @@ type QuizDoc = InstanceType<typeof Quiz>;
 type QuestionDoc = QuizDoc["questions"][number];
 type SavedAnswer = QuizDoc["attempts"][number]["answers"][number];
 
-/** Quiz không kèm correctKey và explanation (mục 2.3). */
+/** Quiz không kèm correctKey, explanation và quote vì lộ đáp án (mục 2.3). */
 export function publicQuiz(quiz: QuizDoc) {
   return {
     id: String(quiz._id),
@@ -75,6 +75,7 @@ const resultJson = (q: QuestionDoc, a: SavedAnswer | GradedAnswer) => ({
   feedback: a.feedback ?? "",
   isCorrect: storedCorrect(a, q),
   explanation: q.explanation,
+  quote: q.quote,
 });
 
 /** Nộp bài: mỗi câu {questionId, selectedKey} (chọn đáp án) hoặc {questionId, text} (điền từ, trả lời ngắn). */
@@ -180,6 +181,7 @@ const fullQuestion = (q: QuestionDoc) => ({
   correctKey: q.correctKey ?? null,
   acceptedAnswers: q.acceptedAnswers ?? [],
   explanation: q.explanation,
+  quote: q.quote,
   flagged: q.flagged,
 });
 
@@ -243,6 +245,8 @@ quizzesRouter.patch("/:id/questions/:questionId", async (req, res) => {
       editedAt: new Date(),
       // Đã sửa xong thì không còn bị báo sai.
       flagged: false,
+      // Người học đã tự kiểm tra câu này nên bỏ cảnh báo thiếu câu trích.
+      quote: target.quote ?? undefined,
     });
   } else if (typeof flagged !== "boolean") {
     throw validationError({ flagged: "Cần flagged hoặc nội dung câu hỏi." });
