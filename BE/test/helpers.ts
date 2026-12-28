@@ -48,6 +48,23 @@ function fakeAnswer(format: { properties: Record<string, { minItems?: number }> 
       cards: Array.from({ length: props.cards.minItems ?? 10 }, (_, i) => ({ front: `Khái niệm ${i + 1}?`, back: `Định nghĩa ${i + 1}.` })),
     };
   }
+  // Lộ trình ôn: mỗi lần đọc 2 chủ đề; xếp thành 2 chặng, bỏ sót chủ đề cuối; trang web "lạc đề" thì không liên quan.
+  if (props.topics) {
+    const n = ollama.calls.length;
+    // Chỉ "đọc" dòng đầu của tài liệu, như model nhỏ hay bỏ sót các mục sau.
+    const firstLine = ollama.calls.at(-1)!.content.split("\n")[2];
+    return {
+      topics: ["A", "B"].map((x) => ({ title: `Chủ đề ${n}${x}`, points: [`Ý ${n}${x} thứ nhất của phần này.`, firstLine], keyword: `giao thức ${n}${x}, TCP`, keywordEn: `protocol ${n}${x}` })),
+    };
+  }
+  if (props.stages) {
+    const count = ollama.calls.at(-1)!.content.split("\n").length;
+    const numbers = Array.from({ length: count - 1 }, (_, i) => i + 1);
+    return { stages: [{ title: "Nền tảng", goal: "Nắm khái niệm.", topics: numbers.slice(0, 2) }, { title: "Nâng cao", goal: "Vận dụng.", topics: [1, 99, ...numbers.slice(2)] }] };
+  }
+  if (props.relevant) {
+    return ollama.calls.at(-1)?.content.includes("LẠC ĐỀ") ? { relevant: false, points: [] } : { relevant: true, points: ["Ví dụ thực tế từ trang web."] };
+  }
   if (props.text) return { text: "Trang scan: giao thức TCP là giao thức hướng kết nối, bắt tay ba bước." };
   // Hỏi đáp trên cả môn: chỉ dùng ghi chú đứng đầu (đoạn gần câu hỏi nhất).
   if (props.notes) return { quotes: [quote(0)], answer: "Trả lời từ ghi chú thứ nhất.", found: true, notes: [1, 99] };

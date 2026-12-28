@@ -26,3 +26,8 @@ export function accentInsensitiveRegex(keyword: string): RegExp {
   }
   return new RegExp(pattern, "i");
 }
+
+const fold = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+
+/** Các từ (bỏ dấu, chữ thường) để so hai đoạn chữ có cùng nói về một thứ không; bỏ từ quá ngắn. */
+export const words = (text: string) => fold(text).split(/[^a-z0-9]+/).filter((w) => w.length > 1);

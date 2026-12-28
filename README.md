@@ -60,6 +60,30 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
   đã thuộc; làm lại quiz mà sai lại thì câu hiện lại. Trang Tổng quan nhắc số câu cần ôn.
 - Người được chia sẻ ghi chú cũng dùng được cả ba công cụ, dữ liệu riêng của họ. Xóa hẳn ghi chú thì xóa luôn thẻ và lịch sử hỏi đáp.
 
+## Lộ trình ôn và lịch ôn theo ngày thi
+
+Mục **🗺 Lộ trình ôn** (hoặc nút ở trang ghi chú): chọn một hay nhiều ghi chú, AI chia nội dung thành các chặng, mỗi chặng gồm
+các chủ đề kèm ý chính và link về ghi chú gốc. Đánh dấu từng chủ đề khi học xong. Tài liệu PDF, Word, trang web... thì nhập thành ghi chú trước.
+
+- **AI chỉ làm từng việc nhỏ** để model cỡ 3B cũng chạy được: đọc từng phần ~6.000 ký tự, gom chủ đề thành chặng, tóm tắt từng trang web.
+  Kết quả AI luôn được mã kiểm tra lại (bỏ ý lặp, đoạn nào bị đọc sót thì cho AI đọc lại). Thứ tự học theo thứ tự tài liệu.
+- **🌐 Tìm hiểu thêm trên mạng**: chỉ chạy khi bấm ở một chặng, kết quả được lưu lại. Mã tìm trang theo từ khóa, AI tóm tắt riêng từng trang nên
+  mỗi ý luôn đi kèm đúng link gốc, và tách riêng với nội dung tài liệu. Chỉ từ khóa được gửi ra ngoài, không gửi nội dung ghi chú.
+- **📅 Lịch ôn theo ngày thi**: đặt ngày thi và các ngày học trong tuần, chủ đề chưa học được chia đều; mỗi chặng ôn lại sau khoảng 2 và 7 ngày;
+  khoảng 1/5 số ngày cuối (tối đa 7 ngày) để thi thử, ôn câu sai và thẻ. Lịch do mã tính, không hỏi AI. Trễ việc thì bấm **Xếp lại từ hôm nay**.
+  Trang Tổng quan nhắc việc của hôm nay.
+
+Nguồn tìm kiếm (đặt trong `BE/.env`):
+
+| Nguồn | Cách bật | Chi phí |
+| --- | --- | --- |
+| Wikipedia tiếng Việt và tiếng Anh | Mặc định | Miễn phí, không cần khóa |
+| SearXNG tự chạy, tìm trên cả web | `docker compose --profile search up -d`, rồi đặt `SEARXNG_URL=http://127.0.0.1:8080` | Miễn phí; đôi khi bị Google, Bing... chặn tạm thời |
+| Tavily, tìm trên cả web | Đặt `TAVILY_API_KEY` | 1.000 lượt miễn phí mỗi tháng (12/2026), mỗi chặng dùng tối đa 6 lượt |
+
+SearXNG hoặc Tavily lỗi thì tự chuyển sang Wikipedia. `WEB_SEARCH=off` để tắt. Máy mạnh hơn thì đổi `OLLAMA_MODEL` sang model lớn và tăng
+`ROADMAP_MAX_PARTS`, `WEB_SOURCES_PER_STAGE`, không phải sửa mã.
+
 ## Tính năng mới (v1.4)
 
 - **Tài khoản**: bấm tên ở góc trên để đổi họ tên, đổi mật khẩu (các thiết bị khác bị đăng xuất). "Quên mật khẩu?" ở trang
@@ -190,6 +214,14 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET, POST, DELETE | `/subjects/:id/questions` | Lịch sử / hỏi AI trên cả môn, trả kèm `sources` và `quotes` / xóa lịch sử |
 | GET, POST | `/exams` | Các bài thi thử / tạo bài `{noteIds, count, minutes}`; `GET /exams/sources` liệt kê ghi chú có câu hỏi |
 | GET, DELETE | `/exams/:id` | Xem / xóa bài thi; `POST /exams/:id/submit` nộp `{answers: {questionId: key}}` |
+| GET, POST | `/roadmaps` | Các lộ trình ôn / lập lộ trình `{noteIds, title?, examDate?, weekdays?}`, trả 202 kèm job; `GET /roadmaps/sources` liệt kê ghi chú chọn được |
+| GET | `/roadmaps/jobs/:jobId` | Tiến độ lập lộ trình hoặc tìm hiểu thêm (`roadmapId` khi xong) |
+| GET | `/roadmaps/today` | Việc ôn hôm nay và số việc bị trễ của các lộ trình có ngày thi |
+| GET, DELETE | `/roadmaps/:id` | Xem / xóa lộ trình |
+| PATCH | `/roadmaps/:id/topics/:topicId` | Đánh dấu chủ đề đã học `{done}` |
+| POST | `/roadmaps/:id/stages/:stageId/explore` | Tìm hiểu thêm trên mạng cho một chặng, trả 202 kèm job |
+| PUT, DELETE | `/roadmaps/:id/plan` | Đặt ngày thi hoặc xếp lại lịch từ hôm nay `{examDate: "YYYY-MM-DD", weekdays?: [0–6]}` (0 = Chủ nhật) / bỏ lịch |
+| PATCH | `/roadmaps/:id/plan/tasks/:taskId` | Đánh dấu một việc trong lịch `{done}` |
 | GET, DELETE | `/jobs`, `/jobs/:id` | Việc nền của tôi / bỏ việc đã xong khỏi danh sách |
 | GET | `/review/mistakes?noteId=` | Câu đang sai ở lần làm quiz gần nhất (không kèm đáp án), `meta.notes` đếm theo ghi chú |
 | POST | `/review/mistakes/:questionId` | Trả lời lại `{selectedKey}`, trả đáp án đúng và giải thích; đúng thì câu rời khỏi danh sách |
@@ -203,7 +235,7 @@ Tìm kiếm `q` không phân biệt hoa thường và **không phân biệt dấ
 (gõ `mang may tinh` vẫn ra "Mạng máy tính"). Nội dung được tìm trên phần chữ (`contentText`), không tìm trong thẻ HTML;
 ghi chú cũ được backend tự điền `contentText` ở lần khởi động đầu tiên.
 
-Tiến trình nền (đọc tài liệu, quiz lớn) chỉ nằm trong RAM: backend khởi động lại thì job mất và trả 404 `JOB_NOT_FOUND`, cần tạo lại.
+Tiến trình nền (đọc tài liệu, quiz lớn, lộ trình ôn) chỉ nằm trong RAM: backend khởi động lại thì job mất và trả 404 `JOB_NOT_FOUND`, cần tạo lại.
 
 Postman collection: `BE/postman/StudyMate.postman_collection.json` (import vào Postman rồi
 bấm Run; các id được tự lưu vào biến collection).
@@ -248,7 +280,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 207 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn
+cd BE && npm test        # 236 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { listImportJobs, removeImportJob } from "../pdf/importJob.js";
 import { listQuizJobs, removeQuizJob } from "../quiz/quizJob.js";
+import { listRoadmapJobs, removeRoadmapJob } from "../roadmap/roadmapJob.js";
 import { ApiError } from "../utils/http.js";
 
-/** Việc chạy nền của tôi (tạo quiz lớn, nhập tài liệu), để mọi trang trên web đều thấy tiến độ. */
+/** Việc chạy nền của tôi (tạo quiz lớn, nhập tài liệu, lập lộ trình), để mọi trang trên web đều thấy tiến độ. */
 export const jobsRouter = Router();
 
 jobsRouter.get("/", (req, res) => {
@@ -31,6 +32,18 @@ jobsRouter.get("/", (req, res) => {
       quizId: null,
       createdAt: job.createdAt,
     })),
+    ...listRoadmapJobs(me).map((job) => ({
+      id: job.id,
+      kind: job.kind,
+      title: job.title,
+      status: job.status,
+      message: job.message,
+      progress: job.progress,
+      noteId: null,
+      quizId: null,
+      roadmapId: job.roadmapId,
+      createdAt: job.createdAt,
+    })),
   ];
   jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   res.json({ data: jobs });
@@ -42,9 +55,11 @@ jobsRouter.delete("/:id", (req, res) => {
   const id = String(req.params.id);
   const running =
     listQuizJobs(me).some((j) => j.id === id && j.status === "running") ||
+    listRoadmapJobs(me).some((j) => j.id === id && j.status === "running") ||
     listImportJobs(me).some((j) => j.id === id && j.status !== "done" && j.status !== "failed");
   if (running) throw new ApiError(409, "JOB_RUNNING", "Việc này đang chạy, chưa thể bỏ khỏi danh sách.");
   removeQuizJob(id, me);
   removeImportJob(id, me);
+  removeRoadmapJob(id, me);
   res.status(204).end();
 });
