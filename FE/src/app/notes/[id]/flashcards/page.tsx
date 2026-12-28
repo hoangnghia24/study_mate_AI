@@ -18,6 +18,8 @@ export default function FlashcardsPage() {
   const [order, setOrder] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  // Đang lưu đánh giá: khóa các nút để bấm đúp không tính luôn cho thẻ kế tiếp.
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -58,8 +60,9 @@ export default function FlashcardsPage() {
   }, [order.length]);
 
   async function mark(rating: Rating) {
-    if (!deck) return;
+    if (!deck || saving) return;
     const cardId = order[index];
+    setSaving(true);
     try {
       const res = await api<FlashcardDeck>(`/notes/${id}/flashcards/cards/${cardId}`, { method: "PATCH", body: { rating } });
       setDeck(res.data);
@@ -67,6 +70,8 @@ export default function FlashcardsPage() {
       setFlipped(false);
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -170,7 +175,7 @@ export default function FlashcardsPage() {
             onFlip={() => setFlipped((f) => !f)}
           />
 
-          <RatingButtons nextDays={card.nextDays} onRate={mark} />
+          <RatingButtons nextDays={card.nextDays} disabled={saving} onRate={mark} />
           <div className="mt-3 flex justify-between text-sm">
             <button className="text-muted hover:text-ink disabled:opacity-40" disabled={index === 0} onClick={() => { setIndex(index - 1); setFlipped(false); }}>
               ← Thẻ trước

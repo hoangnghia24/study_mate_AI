@@ -34,6 +34,8 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
   const [mode, setMode] = useState<Mode>("file");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  // Đổi key để làm trống ô chọn file sau khi nhập xong; không đổi lúc vừa chọn, nếu không tên file biến mất.
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [subjectId, setSubjectId] = useState("");
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
@@ -99,6 +101,7 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
         onExtracted(finished.content);
         toast("Đã thêm ý chính của tài liệu vào nội dung. Bấm “Lưu ghi chú” để lưu.");
         setFile(null);
+        setFileInputKey((k) => k + 1);
         setUrl("");
         setJob(null);
         setLoading(false);
@@ -144,12 +147,12 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
         ))}
       </div>
       <div className={appendMode ? "" : "grid gap-4 sm:grid-cols-2"}>
-        {mode === "file" ? (
-          <div>
+        {/* Chỉ ẩn ô chọn file khi sang tab link, để quay lại vẫn thấy tên file đã chọn. */}
+        <div hidden={mode !== "file"}>
             <label htmlFor="import-file" className="mb-1 block text-sm font-semibold">File tài liệu *</label>
             <input
               id="import-file"
-              key={file ? "chosen" : "empty"}
+              key={fileInputKey}
               type="file"
               accept=".pdf,.docx,.pptx,.xlsx"
               className="input"
@@ -159,8 +162,8 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
             <p className="mt-1 text-xs text-muted">
               PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), tối đa {MAX_MB} MB. PDF ảnh scan đọc được nhưng chậm hơn. Tài liệu quá dài (trên khoảng 200 trang) thì AI đọc các đoạn rải đều.
             </p>
-          </div>
-        ) : (
+        </div>
+        {mode === "link" && (
           <div>
             <label htmlFor="import-url" className="mb-1 block text-sm font-semibold">Link video hoặc trang web *</label>
             <input
@@ -179,16 +182,16 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
           </div>
         )}
         {!appendMode && <div>
-          <label className="mb-1 block text-sm font-semibold">Môn học *</label>
-          <select className="input" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+          <label htmlFor="import-subject" className="mb-1 block text-sm font-semibold">Môn học *</label>
+          <select id="import-subject" className="input" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
             <option value="">Chọn môn học</option>
             {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>}
       </div>
       {!appendMode && <div>
-        <label className="mb-1 block text-sm font-semibold">Tiêu đề (để trống thì AI tự đặt)</label>
-        <input className="input" value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} placeholder="Ví dụ: Chương 3 - Mạng máy tính" />
+        <label htmlFor="import-title" className="mb-1 block text-sm font-semibold">Tiêu đề (để trống thì AI tự đặt)</label>
+        <input id="import-title" className="input" value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} placeholder="Ví dụ: Chương 3 - Mạng máy tính" />
       </div>}
       {loading && (
         <div className="space-y-1">

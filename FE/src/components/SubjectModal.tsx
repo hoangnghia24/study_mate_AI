@@ -61,7 +61,7 @@ export function SubjectModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Backdrop onClose={onClose}>
-      <div className="card w-full max-w-md p-6 shadow-xl">
+      <div className="card w-full max-w-md p-6 shadow-xl" role="dialog" aria-modal="true" aria-label="Quản lý môn học">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">Quản lý môn học</h2>
           <button onClick={onClose} className="text-muted hover:text-ink" aria-label="Đóng">✕</button>
@@ -86,7 +86,7 @@ export function SubjectModal({ onClose }: { onClose: () => void }) {
 
         <form onSubmit={save} className="space-y-3 border-t border-line pt-4">
           <p className="text-sm font-semibold wrap-anywhere">{editing ? `Sửa "${editing.name}"` : "Thêm môn học"}</p>
-          <input className="input" value={name} maxLength={50} placeholder="Tên môn học" onChange={(e) => setName(e.target.value)} />
+          <input className="input" value={name} maxLength={50} placeholder="Tên môn học" aria-label="Tên môn học" onChange={(e) => setName(e.target.value)} />
           <div className="flex gap-2">
             {COLORS.map((c) => (
               <button

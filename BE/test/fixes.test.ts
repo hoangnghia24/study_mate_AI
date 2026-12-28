@@ -18,6 +18,7 @@ const { visibleText } = await import("../src/utils/noteContent.js");
 const { resetAiRateLimit, resetLoginLimit } = await import("../src/utils/rateLimit.js");
 // Bộ đếm ký tự trên web: phải cho cùng kết quả với backend.
 const { htmlText } = await import("../../FE/src/lib/noteHtml.js");
+const { mathHtml, mathPreview } = await import("../../FE/src/lib/math.js");
 
 const api = request(ctx.app);
 const V = "/api/v1";
@@ -239,4 +240,62 @@ test("BUG-12: job không còn (server khởi động lại) báo rõ cần tạo
     assert.equal(res.body.error.code, "JOB_NOT_FOUND");
     assert.match(res.body.error.message, /gián đoạn.*tạo lại/);
   }
+});
+
+/* ---------- Đợt kiểm thử web ngày 2026-12-29 ---------- */
+
+test("hình xem trước công thức không ném lỗi khi ô trống nằm trong \\text{}", () => {
+  assert.throws(() => mathHtml("\\text{\\square}", false));
+  for (const latex of ["\\text{}", "x + \\text{}", "\\mathrm{}", "\\frac{}{}"]) assert.match(mathPreview(latex, false), /class="katex"/, latex);
+  assert.match(mathPreview("\\frac{}{2}", false), /□/);
+});
+
+test("chủ bỏ chia sẻ: người nhận không còn thấy tên ghi chú ở Ôn câu sai và Tổng quan, điểm cũ vẫn tính", async () => {
+  const guest = (await api.post(`${V}/auth/register`).send({ name: "Khách", email: "khach@fix.vn", password: "meo-an-ca-7" })).body.data;
+  const guestAuth = { Authorization: `Bearer ${guest.token}` };
+  const note = await newNote("Tên riêng tư");
+  await api.post(`${V}/notes/${note.id}/share`).set(auth).send({ email: "khach@fix.vn" }).expect(200);
+  const quiz = await Quiz.create({
+    note: note.id,
+    owner: guest.user.id,
+    model: "m",
+    questions: [{ question: "Hỏi?", options: ["A", "B", "C", "D"].map((key) => ({ key, text: key })), correctKey: "A", explanation: "" }],
+  });
+  await api.post(`${V}/quizzes/${quiz.id}/submit`).set(guestAuth).send({ answers: [{ questionId: String(quiz.questions[0]._id), selectedKey: "B" }] }).expect(200);
+  const see = async () => ({
+    mistakes: (await api.get(`${V}/review/mistakes`).set(guestAuth)).body.data,
+    stats: (await api.get(`${V}/stats`).set(guestAuth)).body.data,
+  });
+  const before = await see();
+  assert.equal(before.mistakes[0].noteTitle, "Tên riêng tư");
+  assert.equal(before.stats.recentAttempts[0].noteTitle, "Tên riêng tư");
+
+  await api.delete(`${V}/notes/${note.id}/share/${guest.user.id}`).set(auth);
+  const after = await see();
+  assert.deepEqual(after.mistakes, []);
+  assert.equal(after.stats.totals.mistakes, 0);
+  assert.equal(after.stats.totals.attempts, 1);
+  assert.equal(after.stats.recentAttempts[0].noteTitle, null);
+  assert.equal(after.stats.recentAttempts[0].noteId, null);
+  assert.equal(JSON.stringify(after).includes("Tên riêng tư"), false);
+});
+
+test("sửa ghi chú trong lúc AI đang tóm tắt thì bản tóm tắt được tính là cũ", async () => {
+  const note = await newNote("Đang sửa");
+  ollama.beforeReply = () => api.put(`${V}/notes/${note.id}`).set(auth).send({ title: "Đang sửa", content: `${LONG} Thêm một ý.`, subjectId });
+  await api.post(`${V}/notes/${note.id}/summary`).set(auth).expect(200);
+  const saved = (await api.get(`${V}/notes/${note.id}`).set(auth)).body.data;
+  assert.ok(saved.updatedAt > saved.aiSummary.generatedAt);
+});
+
+test("danh sách tài khoản chia trang, không lặp và không sót", async () => {
+  await User.create({ name: "QT hai", email: "qt2@fix.vn", passwordHash: await hashPassword("meo-an-ca-7"), role: "admin" });
+  const admin = { Authorization: `Bearer ${(await api.post(`${V}/auth/login`).send({ email: "qt2@fix.vn", password: "meo-an-ca-7" })).body.data.token}` };
+  const createdAt = new Date();
+  await User.insertMany(Array.from({ length: 25 }, (_, i) => ({ name: `Trang ${i}`, email: `trang${i}@fix.vn`, passwordHash: "x", createdAt })));
+  const page = async (n: number) => (await api.get(`${V}/admin/users`).query({ q: "trang", page: n, limit: 10 }).set(admin)).body;
+  const pages = [await page(1), await page(2), await page(3)];
+  assert.deepEqual(pages.map((p) => p.data.length), [10, 10, 5]);
+  assert.deepEqual(pages[0].meta, { page: 1, limit: 10, total: 25 });
+  assert.equal(new Set(pages.flatMap((p) => p.data.map((u: { id: string }) => u.id))).size, 25);
 });

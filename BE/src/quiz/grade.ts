@@ -3,7 +3,7 @@ import { AiError } from "../ai/index.js";
 import { gradeShortAnswer } from "../ai/questionTypes.js";
 import { validationError } from "../utils/http.js";
 import { isTextType } from "./answerFields.js";
-import { matchesText } from "./textMatch.js";
+import { matchesText, saysNothing } from "./textMatch.js";
 
 export const ANSWER_MAX = 1000;
 /** Tổng thời gian AI được chấm một bài: request HTTP không chờ lâu hơn được. */
@@ -59,6 +59,11 @@ export async function gradeAnswers(items: { question: Question; answer: Answer |
     const left = deadline - Date.now();
     if (left < 1000) break;
     const { question, answer } = items[i];
+    // AI hay lấy ý của đáp án mẫu gán cho câu trả lời trống ý, nên loại các câu này trước khi hỏi AI.
+    if (saysNothing(answer!.text!, question.acceptedAnswers?.[0] ?? "")) {
+      Object.assign(results[i], { isCorrect: false, gradedBy: "auto", feedback: "Câu trả lời chưa nêu ý nào về bài học." });
+      continue;
+    }
     try {
       const grade = await gradeShortAnswer(question.question ?? "", question.acceptedAnswers?.[0] ?? "", answer!.text!, left);
       Object.assign(results[i], grade, { gradedBy: "ai" });

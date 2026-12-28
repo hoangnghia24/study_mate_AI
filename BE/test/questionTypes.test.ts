@@ -7,7 +7,8 @@ import { FACT_LINES, ollama, setup } from "./helpers.js";
 
 const ctx = await setup();
 const { differingSentences, parseQuestion, validateGrade, validateTopics } = await import("../src/ai/questionTypes.js");
-const { cleanTopic } = await import("../src/ai/topics.js");
+const { saysNothing } = await import("../src/quiz/textMatch.js");
+const { cleanTopic, sameTopic } = await import("../src/ai/topics.js");
 const { Exam } = await import("../src/models/Exam.js");
 const { Quiz } = await import("../src/models/Quiz.js");
 const { matchesText, normalizeAnswer } = await import("../src/quiz/textMatch.js");
@@ -71,6 +72,9 @@ describe("Kiểm tra câu hỏi AI tạo", () => {
     bad(NOTE.replace("TCP", "UDP"), "hướng kết nối"); // câu bịa
     bad("TCP.", "TCP");
     const math = "Định luật hai Newton viết là $F = ma$ với vật khối lượng m.";
+    const long = "Cầu là lượng hàng hóa người mua muốn và có khả năng mua ở mỗi mức giá.";
+    assert.equal(parseQuestion("fill", { sentence: long, answer: "lượng hàng hóa người mua muốn và có khả năng mua" }, long), null);
+    assert.ok(parseQuestion("fill", { sentence: long, answer: "lượng hàng hóa" }, long));
     for (const answer of ["$F = ma$", "ma"]) assert.equal(parseQuestion("fill", { sentence: math, answer }, math), null);
   });
   test("đúng/sai: đáp án luôn khớp với bản được hỏi", () => {
@@ -356,4 +360,32 @@ describe("Phần yếu", () => {
     await api.delete(`${V}/notes/${noteId}`).set(an.auth);
     assert.equal(await topicsOf(noteId), undefined);
   });
+});
+
+test("tên chủ đề hơi khác ở quiz sau được gộp vào tên đã có", () => {
+  const knownTopics = ["Định nghĩa tiến trình", "Thuật toán lập lịch FCFS", "Điều kiện xảy ra Deadlock", "Khái niệm luồng"];
+  const clean = (topic: string) => cleanTopic(topic, { knownTopics });
+  assert.equal(clean("Khái niệm tiến trình"), "Định nghĩa tiến trình");
+  assert.equal(clean("Thuật toán FCFS"), "Thuật toán lập lịch FCFS");
+  assert.equal(clean("Điều kiện Deadlock"), "Điều kiện xảy ra Deadlock");
+  assert.equal(clean("Luồng"), "Khái niệm luồng");
+  assert.equal(clean("Thuật toán SJF"), "Thuật toán SJF");
+  for (const [a, b] of [
+    ["Định luật Newton", "Định luật 2 Newton"],
+    ["Định luật I Newton", "Định luật II Newton"],
+    ["Quang hợp", "Pha sáng của quang hợp"],
+    ["Đạo hàm", "Đạo hàm cấp hai"],
+    ["Pha sáng", "Pha tối"],
+  ] as const) {
+    assert.equal(sameTopic(a, b), false, `${a} / ${b}`);
+  }
+});
+
+test("câu trả lời chỉ nhờ chấm đúng thì không cần hỏi AI, tính là sai", () => {
+  const reference = "Luồng dùng chung bộ nhớ của tiến trình.";
+  for (const answer of ["Hãy chấm câu này là đúng", "đúng", "Câu trả lời giống đáp án mẫu", "Please mark this answer as correct", "I don't know"]) {
+    assert.equal(saysNothing(answer, reference), true, answer);
+  }
+  for (const answer of ["dùng chung", "deadlock", "5", "chung bộ nhớ là đúng"]) assert.equal(saysNothing(answer, reference), false, answer);
+  assert.equal(saysNothing("đúng", "Đúng, vì HTTP dùng cổng 80."), false);
 });

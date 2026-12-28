@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "./AuthProvider";
 import { JobsMenu, JobsProvider } from "./JobsProvider";
+import { PageTitle } from "./PageTitle";
 import { SubjectModal } from "./SubjectModal";
 import { SubjectsProvider, useSubjects } from "./SubjectsProvider";
 import { ToastProvider } from "./ToastProvider";
@@ -164,9 +165,17 @@ function WeakPasswordNotice() {
   );
 }
 
+/** Trang đang mở dở trước khi phải đăng nhập (?next=), chỉ nhận đường dẫn trong chính trang web này. */
+function nextPath() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (!next || !URL.canParse(next, window.location.origin)) return null;
+  const url = new URL(next, window.location.origin);
+  return url.origin === window.location.origin ? url.pathname + url.search + url.hash : null;
+}
+
 /** Chuyển hướng theo trạng thái đăng nhập và quyền: khách → /login, người học không vào /admin (admin dùng được mọi trang). */
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user, sessionError, retrySession } = useAuth();
+  const { user, sessionError, retrySession, signedOut } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const isReset = pathname === RESET_PATH;
@@ -182,8 +191,12 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     : null;
 
   useEffect(() => {
-    if (target) router.replace(target);
-  }, [target, router]);
+    if (!target) return;
+    const { pathname: path, search, hash } = window.location;
+    // Phải đăng nhập mới xem được: nhớ trang đang mở để đăng nhập xong quay lại đúng chỗ.
+    if (target === "/login") router.replace(signedOut || path === "/" ? target : `${target}?next=${encodeURIComponent(path + search + hash)}`);
+    else router.replace((isPublic && nextPath()) || target);
+  }, [target, isPublic, signedOut, router]);
 
   if (user === undefined && sessionError) {
     return (
@@ -216,6 +229,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <ToastProvider>
       <AuthProvider>
+        <PageTitle />
         <AuthGate>{children}</AuthGate>
       </AuthProvider>
     </ToastProvider>

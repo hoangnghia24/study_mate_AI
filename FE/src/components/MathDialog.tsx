@@ -1,7 +1,7 @@
 "use client";
 
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { mathError, mathHtml } from "@/lib/math";
+import { mathError, mathHtml, mathPreview } from "@/lib/math";
 import { Backdrop } from "./Backdrop";
 
 /**
@@ -128,8 +128,7 @@ export function MathDialog({ initial, onSubmit, onRemove, onClose }: {
   const buttons = useMemo(() => GROUPS[group].items.map((item) => ({ ...item, html: mathHtml(item.show ?? item.insert, false) })), [group]);
   const source = latex.trim();
   const error = source ? mathError(source) : null;
-  // Ô trống hiện thành ô vuông để biết còn chỗ chưa điền.
-  const preview = source && !error ? mathHtml(source.replace(/\{\}/g, "{\\square}"), display) : "";
+  const preview = source && !error ? mathPreview(source, display) : "";
 
   function insert(template: string) {
     const el = input.current!;
@@ -173,7 +172,6 @@ export function MathDialog({ initial, onSubmit, onRemove, onClose }: {
         aria-modal="true"
         aria-label="Công thức toán"
         className="card max-h-full w-full max-w-2xl overflow-y-auto p-6 shadow-xl"
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">{onRemove ? "Sửa công thức" : "Chèn công thức"}</h2>

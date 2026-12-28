@@ -40,7 +40,7 @@ export function ShareModal({ note, onChange, onClose }: { note: Note; onChange: 
 
   return (
     <Backdrop onClose={onClose}>
-      <div className="card w-full max-w-md p-6" role="dialog" aria-modal="true">
+      <div className="card w-full max-w-md p-6" role="dialog" aria-modal="true" aria-label="Chia sẻ ghi chú">
         <div className="mb-4 flex items-start justify-between">
           <div>
             <h2 className="text-lg font-bold">Chia sẻ ghi chú</h2>

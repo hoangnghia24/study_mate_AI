@@ -20,8 +20,10 @@ statsRouter.get("/", async (req, res) => {
   // Quiz làm trên ghi chú được chia sẻ: lấy thêm tiêu đề ghi chú đó.
   const sharedNotes = await Note.find(
     { _id: { $in: allQuizzes.map((q) => q.note) }, owner: { $ne: me } },
-    { title: 1, subject: 1, aiSummary: 1 },
+    { title: 1, subject: 1, sharedWith: 1 },
   ).lean();
+  // Ghi chú đã bị bỏ chia sẻ: điểm cũ vẫn tính nhưng không cho biết tên ghi chú nữa.
+  const revoked = new Set(sharedNotes.filter((n) => !n.sharedWith.some((id) => id.equals(me))).map((n) => String(n._id)));
 
   const noteById = new Map([...notes, ...sharedNotes].map((n) => [String(n._id), n]));
   // Quiz của ghi chú trong thùng rác tạm thời không tính.
@@ -39,7 +41,7 @@ statsRouter.get("/", async (req, res) => {
 
   let score = 0;
   let total = 0;
-  const attempts: { quizId: string; noteId: string; noteTitle: string; score: number; total: number; submittedAt: Date }[] = [];
+  const attempts: { quizId: string; noteId: string | null; noteTitle: string | null; score: number; total: number; submittedAt: Date }[] = [];
   // Điểm theo từng ngày và môn trong 12 tuần gần nhất, để vẽ biểu đồ tiến bộ.
   const since = Date.now() - 12 * 7 * DAY;
   const daily = new Map<string, { date: string; subjectId: string | null; score: number; total: number }>();
@@ -65,8 +67,8 @@ statsRouter.get("/", async (req, res) => {
       }
       attempts.push({
         quizId: String(quiz._id),
-        noteId: String(quiz.note),
-        noteTitle: note.title,
+        noteId: revoked.has(String(quiz.note)) ? null : String(quiz.note),
+        noteTitle: revoked.has(String(quiz.note)) ? null : note.title,
         score: a.score ?? 0,
         total: a.total ?? 0,
         submittedAt: a.submittedAt,

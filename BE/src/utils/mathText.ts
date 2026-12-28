@@ -17,7 +17,9 @@ const DAMAGED = /\$\$[^$]+\$\$|\$[^$]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/g;
 const N_COMMANDS = /\n(?=(?:u|e|eq|eg|i|ot|otin|abla|mid|exists|cong|leq|geq|less|gtr|parallel|earrow|warrow|subseteq|supseteq)(?![a-zA-Z]))/g;
 
 function restoreCommands(formula: string) {
-  return formula
+  // AI cũng hay viết dư dấu "\": "\\frac" là xuống dòng + chữ "frac". Trong bảng, ma trận thì "\\" là xuống dòng thật.
+  const single = formula.includes("\\begin") ? formula : formula.replace(/\\\\(?=[a-zA-Z]{2})/g, "\\");
+  return single
     .replace(/\f/g, "\\f")
     .replace(/[\b]/g, "\\b")
     .replace(/\t(?=[a-zA-Z])/g, "\\t")

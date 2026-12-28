@@ -130,13 +130,13 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
       className="card space-y-4 p-6"
     >
       <div>
-        <label className="mb-1 block text-sm font-semibold">Tiêu đề *</label>
-        <input className={`input ${errors.title ? "border-danger" : ""}`} value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} placeholder="Nhập tiêu đề" />
+        <label htmlFor="note-title" className="mb-1 block text-sm font-semibold">Tiêu đề *</label>
+        <input id="note-title" className={`input ${errors.title ? "border-danger" : ""}`} value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} placeholder="Nhập tiêu đề" />
         {errors.title && <p className="mt-1 text-xs text-danger">{errors.title}</p>}
       </div>
       <div>
-        <label className="mb-1 block text-sm font-semibold">Môn học *</label>
-        <select className={`input ${errors.subjectId ? "border-danger" : ""}`} value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+        <label htmlFor="note-subject" className="mb-1 block text-sm font-semibold">Môn học *</label>
+        <select id="note-subject" className={`input ${errors.subjectId ? "border-danger" : ""}`} value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
           <option value="">Chọn môn học</option>
           {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
@@ -149,7 +149,7 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
         {!subjectsError && subjects.length === 0 && <p className="mt-1 text-xs text-muted">Chưa có môn học. Bấm “Quản lý môn học” ở thanh bên để thêm.</p>}
       </div>
       <div>
-        <label className="mb-1 block text-sm font-semibold">Nội dung *</label>
+        <p className="mb-1 text-sm font-semibold">Nội dung *</p>
         <RichEditor
           value={initialContent}
           invalid={Boolean(errors.content)}

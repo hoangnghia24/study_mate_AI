@@ -20,12 +20,15 @@ export async function findMistakes(owner: Types.ObjectId | string, noteId?: stri
   const filter: Record<string, unknown> = { owner, "attempts.0": { $exists: true } };
   if (noteId) filter.note = noteId;
   const quizzes = await Quiz.find(filter).lean();
-  const notes = await Note.find({ _id: { $in: quizzes.map((q) => q.note) } }, { title: 1 }).lean();
+  const notes = await Note.find(
+    { _id: { $in: quizzes.map((q) => q.note) }, $or: [{ owner }, { sharedWith: owner }] },
+    { title: 1 },
+  ).lean();
   const titleById = new Map(notes.map((n) => [String(n._id), n.title]));
 
   const mistakes = [];
   for (const quiz of quizzes) {
-    // Không thấy ghi chú = đang ở thùng rác: tạm ẩn câu sai của nó.
+    // Không thấy ghi chú = đang ở thùng rác hoặc chủ đã bỏ chia sẻ: tạm ẩn câu sai của nó.
     const noteTitle = titleById.get(String(quiz.note));
     if (noteTitle === undefined) continue;
     // Lần làm mới nhất nằm cuối mảng attempts.

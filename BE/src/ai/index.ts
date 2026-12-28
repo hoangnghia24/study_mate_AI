@@ -533,6 +533,10 @@ export function locateQuotes(texts: string[], raw: unknown): { note: number; tex
   return result;
 }
 
+/** Ghi chú ít khi viết sẵn câu so sánh, nên AI hay báo "không đề cập" dù có đủ thông tin về từng phần. */
+const COMBINE_RULE =
+  "Câu hỏi so sánh hoặc tổng hợp: nếu có thông tin về từng phần được hỏi thì ghép lại để trả lời, found = true, dù không có câu so sánh viết sẵn. ";
+
 /**
  * Trả lời câu hỏi của người học CHỈ dựa trên ghi chú. Nếu ghi chú không có thông tin thì found = false
  * và nói rõ là ghi chú không đề cập, thay vì bịa câu trả lời.
@@ -545,6 +549,7 @@ export async function answerQuestion(content: string, question: string) {
           "Trả về JSON {\"quotes\": [\"...\"], \"answer\": \"...\", \"found\": true/false}. " +
           QUOTE_RULE +
           "answer ngắn gọn, rõ ràng, tối đa 5 câu. " +
+          COMBINE_RULE +
           "Nếu ghi chú không có thông tin để trả lời thì found = false và answer nói rằng ghi chú không đề cập nội dung này. " +
           languageRule(question + "\n" + content),
         `GHI CHÚ:\n${content}\n\nCÂU HỎI: ${question}`,
@@ -594,6 +599,7 @@ export async function answerFromNotes(notes: { title: string; text: string }[], 
           "không dùng kiến thức ngoài. Trả về JSON {\"quotes\": [\"...\"], \"answer\": \"...\", \"found\": true/false, \"notes\": [số]}. " +
           QUOTE_RULE +
           "answer rõ ràng, tối đa 8 câu. notes là số thứ tự các ghi chú có thông tin bạn đã dùng. " +
+          COMBINE_RULE +
           "Nếu các đoạn không có thông tin để trả lời thì found = false, notes = [] và answer nói rằng các ghi chú không đề cập nội dung này. " +
           languageRule(question + "\n" + content),
         `${content}\n\nCÂU HỎI: ${question}`,

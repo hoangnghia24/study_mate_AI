@@ -10,6 +10,8 @@ type AuthContextValue = {
   sessionError: string;
   retrySession: () => void;
   logout: () => void;
+  /** Người dùng tự bấm đăng xuất (khác với phiên hết hạn): lần đăng nhập sau không cần quay lại trang cũ. */
+  signedOut: boolean;
   /** Dùng token mới sau khi đăng nhập, đăng ký, đổi hoặc đặt lại mật khẩu. */
   applySession: (result: AuthResult) => void;
   setUser: (user: User) => void;
@@ -20,6 +22,7 @@ const AuthContext = createContext<AuthContextValue>({
   sessionError: "",
   retrySession: () => {},
   logout: () => {},
+  signedOut: false,
   applySession: () => {},
   setUser: () => {},
 });
@@ -29,6 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null | undefined>(undefined);
 
   const [sessionError, setSessionError] = useState("");
+  const [signedOut, setSignedOut] = useState(false);
 
   const checkSession = useCallback(() => {
     setSessionError("");
@@ -53,7 +57,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== null && event.key !== TOKEN_KEY) return;
       if (getToken()) window.location.reload();
-      else setUser(null);
+      else {
+        setSignedOut(true);
+        setUser(null);
+      }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -76,6 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const applySession = useCallback((result: AuthResult) => {
     setToken(result.token);
+    setSignedOut(false);
     setUser(result.user);
   }, []);
 
@@ -83,10 +91,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Hủy phiên trên máy chủ; mất mạng thì vẫn đăng xuất ở trình duyệt này.
     api("/auth/logout", { method: "POST" }).catch(() => {});
     setToken(null);
+    setSignedOut(true);
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, sessionError, retrySession: checkSession, logout, applySession, setUser }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, sessionError, retrySession: checkSession, logout, signedOut, applySession, setUser }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);
