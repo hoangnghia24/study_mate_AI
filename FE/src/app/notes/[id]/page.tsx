@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FlashcardPanel } from "@/components/FlashcardPanel";
+import { MathText } from "@/components/MathText";
 import { NoteContent } from "@/components/NoteContent";
 import { AskAI } from "@/components/AskAI";
 import { ExportMenu } from "@/components/ExportMenu";
@@ -208,7 +209,7 @@ export default function NoteDetailPage() {
             </div>
             {note.aiSummary ? (
               <ul className="mb-4 list-disc space-y-1.5 pl-5 text-sm">
-                {note.aiSummary.points.map((point, i) => <li key={i}>{point}</li>)}
+                {note.aiSummary.points.map((point, i) => <li key={i}><MathText text={point} /></li>)}
               </ul>
             ) : (
               <p className="mb-4 text-sm text-muted">

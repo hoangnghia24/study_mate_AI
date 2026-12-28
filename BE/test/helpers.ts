@@ -113,6 +113,7 @@ export async function setup() {
   process.env.MONGODB_URI = mongo.getUri();
   process.env.OLLAMA_BASE_URL = `http://127.0.0.1:${(ai.address() as AddressInfo).port}`;
   process.env.OLLAMA_MODEL = "mock-model";
+  process.env.JWT_SECRET = "test-only-secret-0123456789-abcdefghij";
   await mongoose.connect(mongo.getUri());
   const { app } = await import("../src/app.js");
   return {

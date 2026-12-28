@@ -23,7 +23,7 @@ beforeEach(() => {
   ollama.mode = "ok";
 });
 
-const reg = await api.post(`${V}/auth/register`).send({ name: "Lan", email: "lan@editor.vn", password: "123456" });
+const reg = await api.post(`${V}/auth/register`).send({ name: "Lan", email: "lan@editor.vn", password: "meo-an-ca-7" });
 const auth = { Authorization: `Bearer ${reg.body.data.token}` };
 const subjectId = (await api.post(`${V}/subjects`).set(auth).send({ name: "Mạng" })).body.data.id;
 

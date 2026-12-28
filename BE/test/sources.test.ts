@@ -26,7 +26,7 @@ let auth: Auth;
 let subjectId: string;
 
 before(async () => {
-  const user = await api.post(`${V}/auth/register`).send({ name: "Lan", email: "lan@test.vn", password: "matkhau1" });
+  const user = await api.post(`${V}/auth/register`).send({ name: "Lan", email: "lan@test.vn", password: "meo-an-ca-7" });
   auth = { Authorization: `Bearer ${user.body.data.token}` };
   subjectId = (await api.post(`${V}/subjects`).set(auth).send({ name: "Mạng", color: "#112233" })).body.data.id;
 });

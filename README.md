@@ -53,7 +53,7 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 ## Công cụ học tập (v1.2)
 
 - **🃏 Thẻ ghi nhớ AI**: ở trang ghi chú, AI tạo 5–20 thẻ hai mặt (khái niệm ↔ định nghĩa). Trang ôn thẻ cho lật thẻ
-  (bấm hoặc phím Space), đánh dấu "Đã nhớ"/"Chưa nhớ", trộn thẻ, chỉ ôn thẻ chưa nhớ. Tiến độ lưu theo từng người.
+  (bấm hoặc phím Space), tự đánh giá Quên/Khó/Được/Dễ, trộn thẻ, chỉ ôn thẻ chưa nhớ. Tiến độ lưu theo từng người.
 - **💬 Hỏi AI về ghi chú**: đặt câu hỏi, AI chỉ trả lời dựa trên nội dung ghi chú; nếu ghi chú không có thông tin thì
   báo rõ thay vì bịa. Lịch sử hỏi đáp lưu riêng từng người, xóa được.
 - **🎯 Ôn câu sai**: gom các câu trả lời sai ở lần làm gần nhất của mọi quiz. Trả lời lại đúng thì câu được đánh dấu
@@ -93,7 +93,10 @@ SearXNG hoặc Tavily lỗi thì tự chuyển sang Wikipedia. `WEB_SEARCH=off` 
 - **Sửa, xóa, báo sai** câu hỏi (trang "Sửa câu hỏi") và thẻ ghi nhớ ("Xem và sửa" dưới bộ thẻ, tự thêm thẻ được).
   Câu bị báo sai không còn trong Ôn câu sai và Thi thử. Sửa đáp án không đổi điểm các lần đã làm.
 - **Việc nền**: nút ở đầu trang cho biết tiến độ đọc tài liệu và tạo quiz lớn, xong thì báo ở mọi trang.
-- **Ôn thẻ theo lịch**: thẻ đã nhớ quay lại sau 1, 3, 7, 14, 30 rồi 60 ngày; chưa nhớ thì ôn lại ngay. Tổng quan nhắc số thẻ tới hạn.
+- **Ôn thẻ theo lịch FSRS** (thư viện `ts-fsrs`): mỗi thẻ có lịch riêng, tính từ các lần người học tự đánh giá Quên/Khó/Được/Dễ,
+  hẹn lại khi khả năng nhớ còn khoảng 90%, xa nhất một năm. Quên thì ôn lại ngay. Nút đánh giá ghi sẵn số ngày tới lần ôn sau.
+  Tham số chung là bộ mặc định của FSRS. Thẻ đã ôn theo lịch cố định trước đây (1, 3, 7, 14, 30, 60 ngày) giữ ngày hẹn và
+  chuyển sang FSRS ở lần ôn kế tiếp. Tổng quan nhắc số thẻ tới hạn.
 - **Hỏi AI theo môn**: tìm các đoạn liên quan trong mọi ghi chú của môn rồi trả lời, kèm link ghi chú nguồn.
 - **Thi thử**: trộn câu từ nhiều ghi chú, đếm giờ theo máy chủ, hết giờ tự nộp.
 - **Biểu đồ tiến bộ** 30 ngày hoặc 12 tuần ở Tổng quan, lọc theo môn, nhắc môn giảm từ 5 điểm phần trăm.
@@ -107,6 +110,14 @@ SearXNG hoặc Tavily lỗi thì tự chuyển sang Wikipedia. `WEB_SEARCH=off` 
 - Thanh công cụ: kiểu đoạn (đoạn văn, tiêu đề 1–4), phông chữ, cỡ chữ, màu chữ, tô nền, in đậm/nghiêng/gạch chân/gạch ngang,
   căn lề, danh sách chấm/số, trích dẫn, đường kẻ, **bảng** (thêm/xóa hàng, cột, gộp/tách ô, hàng tiêu đề) và **chèn hình ảnh**
   (PNG/JPG/GIF/WEBP tối đa 5 MB, kéo góc ảnh để đổi kích thước).
+- **Công thức toán**: bấm **∑ Công thức** rồi chọn mẫu (phân số, căn, tích phân, ma trận, hệ phương trình, chữ Hy Lạp...)
+  hoặc viết LaTeX, có xem trước. Gõ nhanh ngay trong bài: `$x^2$` cho công thức trong dòng, một đoạn chỉ có `$$...$$` cho dòng riêng.
+  Bấm vào công thức để sửa. Dán chữ có `$...$`, `\(...\)`, `\[...\]` (từ ChatGPT, file .tex) thì tự thành công thức.
+  - Công thức hiện ở ghi chú, quiz, thi thử, thẻ ghi nhớ, tóm tắt và câu trả lời AI; trong các ô nhập khác cũng viết `$...$` được.
+  - Xuất Word thì công thức vẫn sửa được bằng công cụ Equation của Word; bản in/PDF giữ nguyên hình.
+  - Lưu trong HTML dưới dạng `<span data-math="inline">$...$</span>` và `<p data-math="block">$$...$$</p>`, vẽ bằng KaTeX (`FE/src/lib/math.ts`).
+    AI đọc và viết công thức dưới dạng LaTeX đó; `BE/src/utils/mathText.ts` sửa các dấu `\` AI viết thiếu trong JSON.
+  - Số tiền như "$5-$7" và câu văn tiếng Việt nằm giữa hai dấu `$` không bị đổi thành công thức.
 - Nội dung lưu dạng HTML (backend lọc bỏ script, thuộc tính lạ). Giới hạn 20.000 ký tự tính trên phần chữ; AI chỉ nhận phần chữ.
   Ghi chú cũ dạng chữ thường vẫn hiển thị và sửa được bình thường.
 - Ảnh lưu ở `BE/uploads/images` (đổi bằng `UPLOAD_DIR`), frontend chuyển tiếp `/files/...` sang backend. Xóa hẳn ghi chú (hoặc tài khoản)
@@ -131,17 +142,36 @@ SearXNG hoặc Tavily lỗi thì tự chuyển sang Wikipedia. `WEB_SEARCH=off` 
   người nhận thấy ghi chú ở mục "Được chia sẻ", xem và tự làm quiz được, nhưng không sửa/xóa/tóm tắt.
 - Dữ liệu tạo trước khi có đăng nhập (chưa có chủ) sẽ bị ẩn. Muốn giữ lại thì đăng ký một tài khoản người học rồi chạy
   `npm run claim-old-data -- email@cua.ban` trong thư mục `BE` để gán toàn bộ dữ liệu cũ cho tài khoản đó.
-- Đăng nhập dùng JWT (hạn 7 ngày), frontend lưu token trong `localStorage`. Đặt `JWT_SECRET` trong `BE/.env`.
-- Đăng nhập sai 5 lần với một email (hoặc 50 lần từ một địa chỉ IP) trong 15 phút thì phải chờ, trả 429 `TOO_MANY_LOGINS`.
+
+## Bảo mật đăng nhập và tạo tài khoản
+
+- **Mật khẩu** từ 8 ký tự (tối đa 72 byte), không nằm trong danh sách phổ biến (`BE/data/common-passwords.txt`), không phải tên hoặc email.
+  Không bắt buộc chữ hoa hay ký hiệu, theo khuyến nghị NIST SP 800-63B. Tài khoản cũ có mật khẩu yếu (kể cả 3 tài khoản mẫu) vẫn
+  đăng nhập được, web nhắc đổi. **Đổi mật khẩu các tài khoản mẫu trước khi mở web ra Internet.**
+- **Xác minh email khi đăng ký**: có `SMTP_URL` thì tài khoản chỉ được tạo sau khi nhập mã 6 số gửi qua email (hạn 15 phút, sai tối đa
+  5 lần). Email đã đăng ký cũng nhận cùng câu trả lời, nên không dò được ai có tài khoản. Chưa có `SMTP_URL` thì đăng ký xong dùng ngay.
+- **Xác thực hai bước** (tùy chọn, bật ở trang Hồ sơ): quét QR bằng Google Authenticator hoặc ứng dụng TOTP khác. Có 10 mã khôi phục
+  dùng một lần. Link đặt lại mật khẩu cũng không bỏ qua được bước này. Mất cả điện thoại lẫn mã khôi phục thì quản trị viên bấm
+  **Tắt hai bước** ở trang Tài khoản; quản trị viên thì chạy lại `npm run create-admin`.
+- **Thiết bị đang đăng nhập** (trang Hồ sơ): xem và đăng xuất từng thiết bị. Mỗi lần đăng nhập là một phiên trong MongoDB, hạn 7 ngày;
+  đăng xuất hoặc đổi mật khẩu thì token hết hiệu lực ngay trên máy chủ. Frontend lưu token (JWT) trong `localStorage`.
+- **Chống dò**: trong 15 phút, sai 5 lần với một email từ một IP, 20 lần với một email từ mọi IP, hoặc 50 lần từ một IP thì phải chờ
+  (429 `TOO_MANY_LOGINS`). Mã hai bước: 5 lần mỗi IP, 10 lần mỗi tài khoản. Đăng ký: 5 lần mỗi email, 50 lần mỗi IP. Bộ đếm nằm trong RAM.
+- **Khóa ký token**: đặt `JWT_SECRET` trong `BE/.env`. Để trống hoặc để nguyên giá trị mẫu cũ thì backend tự tạo khóa ngẫu nhiên ở
+  `BE/.jwt-secret` (không đưa lên Git). Đổi khóa thì mọi người phải đăng nhập lại.
 
 ## API (`/api/v1`)
 
-Trừ `/auth/register`, `/auth/login`, `/auth/forgot-password` và `/auth/reset-password`, mọi API cần header `Authorization: Bearer <token>`.
+Trừ `/auth/register`, `/auth/register/verify`, `/auth/login`, `/auth/login/2fa`, `/auth/forgot-password` và `/auth/reset-password`, mọi API cần header `Authorization: Bearer <token>`.
 Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 `ACCOUNT_LOCKED`, sai quyền trả 403 `FORBIDDEN`.
 
 | Phương thức | Đường dẫn | Mô tả |
 | --- | --- | --- |
-| POST | `/auth/register`, `/auth/login` | Đăng ký (`name`, `email`, `password` ≥ 6 ký tự) / đăng nhập, trả `{token, user}` |
+| POST | `/auth/register`, `/auth/login` | Đăng ký (`name`, `email`, `password` ≥ 8 ký tự) / đăng nhập, trả `{token, user}`. Có SMTP thì đăng ký trả 202 `{verifyEmail, signupId}`; bật xác thực hai bước thì đăng nhập trả `{twoFactor, challenge}` |
+| POST | `/auth/register/verify`, `/auth/login/2fa` | `{signupId, code}` tạo tài khoản / `{challenge, code}` hoàn tất đăng nhập, trả `{token, user}` |
+| POST | `/auth/logout` | Đăng xuất thiết bị này |
+| GET, DELETE | `/auth/sessions`, `/auth/sessions/:id` | Các thiết bị đang đăng nhập / đăng xuất một thiết bị; `DELETE /auth/sessions` đăng xuất mọi thiết bị khác |
+| POST | `/auth/2fa/setup`, `/auth/2fa/enable`, `/auth/2fa/disable` | Bật xác thực hai bước: `{password}` lấy khóa, `{code}` xác nhận và nhận mã khôi phục / tắt: `{password, code}` |
 | GET, PATCH | `/auth/me` | Tài khoản đang đăng nhập / đổi họ tên `{name}` |
 | POST | `/auth/change-password` | `{currentPassword, newPassword}`, trả token mới; token cũ hết hiệu lực |
 | POST | `/auth/forgot-password`, `/auth/reset-password` | `{email}` xin đặt lại mật khẩu / `{token, password}` đặt mật khẩu mới |
@@ -167,7 +197,7 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |
 | GET, POST | `/notes/:id/flashcards` | Bộ thẻ ghi nhớ của tôi (null nếu chưa có) / AI tạo bộ thẻ mới `{count}` 5–20 (mặc định 10), thay bộ cũ |
 | POST | `/notes/:id/flashcards/cards` | Tự thêm thẻ `{front, back}` |
-| PATCH, DELETE | `/notes/:id/flashcards/cards/:cardId` | Đánh dấu `{known}` (tính ngày ôn kế tiếp) hoặc sửa `{front, back}` / xóa thẻ |
+| PATCH, DELETE | `/notes/:id/flashcards/cards/:cardId` | Tự đánh giá `{rating}`: `again`, `hard`, `good`, `easy` (tính ngày ôn kế tiếp) hoặc sửa `{front, back}` / xóa thẻ |
 | GET | `/review/flashcards` | Thẻ tới ngày ôn của mọi ghi chú |
 | POST | `/notes/:id/flashcards/reset` | Đặt lại mọi thẻ về "chưa nhớ" |
 | GET, POST, DELETE | `/notes/:id/questions` | Lịch sử hỏi đáp (20 câu gần nhất) / hỏi AI `{question}` 3–500 ký tự, trả `{answer, found}` / xóa lịch sử |
@@ -189,7 +219,7 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET | `/admin/stats` | (admin) Số tài khoản, ghi chú, quiz, lượt làm, biểu đồ 14 ngày, người học tích cực |
 | GET | `/admin/users?q=` | (admin) Danh sách / tìm tài khoản |
 | POST | `/admin/users/:id/reset-link` | (admin) Tạo link đặt lại mật khẩu, dùng một lần, hạn 24 giờ |
-| PATCH, DELETE | `/admin/users/:id` | (admin) Khóa/mở (`{locked}`), đổi quyền (`{role}`) / xóa tài khoản kèm dữ liệu |
+| PATCH, DELETE | `/admin/users/:id` | (admin) Khóa/mở (`{locked}`), đổi quyền (`{role}`), tắt xác thực hai bước (`{twoFactor: false}`) / xóa tài khoản kèm dữ liệu |
 
 Tìm kiếm `q` không phân biệt hoa thường và **không phân biệt dấu tiếng Việt**
 (gõ `mang may tinh` vẫn ra "Mạng máy tính"). Nội dung được tìm trên phần chữ (`contentText`), không tìm trong thẻ HTML;
@@ -240,7 +270,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 180 test: API F1–F5, đăng nhập/phân quyền, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, lộ trình ôn
+cd BE && npm test        # 215 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, lộ trình ôn
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

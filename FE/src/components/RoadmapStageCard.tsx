@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { api, errorText, formatDate, Roadmap, RoadmapStage } from "@/lib/api";
+import { MathText } from "./MathText";
 import { useRoadmapJob } from "@/lib/useRoadmapJob";
 
 /** Một chặng: các chủ đề từ ghi chú (đánh dấu khi học xong) và phần tìm hiểu thêm trên mạng, tách riêng nhau. */
@@ -59,7 +60,7 @@ export function RoadmapStageCard({ roadmap, stage, number, onChange, onError }: 
             {done}/{stage.topics.length} chủ đề · khoảng {stage.topics.reduce((sum, t) => sum + t.minutes, 0)} phút
           </span>
         </div>
-        {stage.goal && <p className="mt-1 text-sm text-muted">🎯 {stage.goal}</p>}
+        {stage.goal && <p className="mt-1 text-sm text-muted">🎯 <MathText text={stage.goal} /></p>}
 
         <ul className="mt-4 space-y-3">
           {stage.topics.map((topic) => (
@@ -73,9 +74,9 @@ export function RoadmapStageCard({ roadmap, stage, number, onChange, onError }: 
                 aria-label={`Đã học “${topic.title}”`}
               />
               <div className="min-w-0 flex-1 text-sm">
-                <p className={`font-semibold wrap-anywhere ${topic.done ? "text-muted" : ""}`}>{topic.title}</p>
+                <p className={`font-semibold wrap-anywhere ${topic.done ? "text-muted" : ""}`}><MathText text={topic.title} /></p>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {topic.points.map((p, i) => <li key={i} className="wrap-anywhere">{p}</li>)}
+                  {topic.points.map((p, i) => <li key={i} className="wrap-anywhere"><MathText text={p} /></li>)}
                 </ul>
                 <p className="mt-2 text-xs text-muted">
                   khoảng {topic.minutes} phút ·{" "}
@@ -111,7 +112,7 @@ export function RoadmapStageCard({ roadmap, stage, number, onChange, onError }: 
                       </a>
                       <span className="ml-2 text-xs text-muted">{new URL(source.url).hostname}</span>
                       <ul className="mt-1 list-disc space-y-1 pl-5">
-                        {source.points.map((p, i) => <li key={i} className="wrap-anywhere">{p}</li>)}
+                        {source.points.map((p, i) => <li key={i} className="wrap-anywhere"><MathText text={p} /></li>)}
                       </ul>
                     </li>
                   ))}

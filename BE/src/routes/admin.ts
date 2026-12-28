@@ -6,9 +6,10 @@ import { Exam } from "../models/Exam.js";
 import { SubjectQuestion } from "../models/SubjectQuestion.js";
 import { Quiz } from "../models/Quiz.js";
 import { Roadmap } from "../models/Roadmap.js";
+import { Session } from "../models/Session.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
-import { createResetLink, publicUser } from "../utils/auth.js";
+import { clearTwoFactor, createResetLink, publicUser } from "../utils/auth.js";
 import { ApiError, assertObjectId, notFound, validationError } from "../utils/http.js";
 import { DAY, dayKey } from "../utils/schedule.js";
 import { accentInsensitiveRegex } from "../utils/search.js";
@@ -109,14 +110,16 @@ async function findOtherUser(id: string, me: string) {
   return user;
 }
 
-/** Khóa/mở khóa ({locked}) hoặc đổi quyền ({role}). */
+/** Khóa/mở khóa ({locked}), đổi quyền ({role}) hoặc tắt xác thực hai bước cho người mất điện thoại ({twoFactor: false}). */
 adminRouter.patch("/users/:id", async (req, res) => {
   const user = await findOtherUser(String(req.params.id), String(req.user!._id));
-  const { locked, role } = (req.body ?? {}) as Record<string, unknown>;
+  const { locked, role, twoFactor } = (req.body ?? {}) as Record<string, unknown>;
   const errors: Record<string, string> = {};
   if (locked !== undefined && typeof locked !== "boolean") errors.locked = "locked phải là true/false.";
   if (role !== undefined && role !== "user" && role !== "admin") errors.role = "role phải là user hoặc admin.";
+  if (twoFactor !== undefined && twoFactor !== false) errors.twoFactor = "Chỉ tắt được xác thực hai bước, không bật thay người dùng.";
   if (Object.keys(errors).length) throw validationError(errors);
+  if (twoFactor === false) clearTwoFactor(user);
   if (typeof locked === "boolean") user.locked = locked;
   if (role === "user" || role === "admin") user.role = role;
   await user.save();
@@ -143,6 +146,7 @@ adminRouter.delete("/users/:id", async (req, res) => {
     SubjectQuestion.deleteMany(mine),
     Exam.deleteMany(mine),
     Roadmap.deleteMany(mine),
+    Session.deleteMany({ user: user._id }),
   ]);
   await Note.updateMany({ sharedWith: user._id }, { $pull: { sharedWith: user._id } }, { timestamps: false })
     .setOptions({ withDeleted: true });

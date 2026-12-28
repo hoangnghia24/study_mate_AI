@@ -28,7 +28,7 @@ type Task = { id: string; date: string; kind: string; title: string | null; topi
 let ha: Auth, nam: Auth, subjectId: string;
 
 async function register(name: string) {
-  const res = await api.post(`${V}/auth/register`).send({ name, email: `${name}@test.vn`, password: "matkhau1" });
+  const res = await api.post(`${V}/auth/register`).send({ name, email: `${name}@test.vn`, password: "meo-an-ca-7" });
   return { Authorization: `Bearer ${res.body.data.token}` };
 }
 before(async () => {

@@ -138,7 +138,7 @@ function Header() {
       <span className={`badge ${user.role === "admin" ? "bg-violet-soft text-violet" : "bg-primary-soft text-primary"}`}>
         {user.role === "admin" ? "Quản trị viên" : "Người học"}
       </span>
-      <Link href="/account" className="text-sm font-medium wrap-anywhere hover:text-primary hover:underline" title="Hồ sơ và mật khẩu">{user.name}</Link>
+      <Link href="/account" className="text-sm font-medium wrap-anywhere hover:text-primary hover:underline" title="Hồ sơ, mật khẩu và bảo mật">{user.name}</Link>
       <button
         className="btn-outline px-3 py-1.5"
         onClick={() => {
@@ -149,6 +149,17 @@ function Header() {
         Đăng xuất
       </button>
     </header>
+  );
+}
+
+/** Mật khẩu đặt trước khi có yêu cầu mới (hoặc của tài khoản mẫu) thì nhắc đổi ở mọi trang. */
+function WeakPasswordNotice() {
+  const { user } = useAuth();
+  if (!user?.weakPassword) return null;
+  return (
+    <p className="border-b border-line bg-red-50 px-6 py-2 text-sm text-danger">
+      Mật khẩu của bạn dễ bị đoán. <Link href="/account" className="font-semibold underline">Đổi mật khẩu</Link>
+    </p>
   );
 }
 
@@ -192,6 +203,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       {sidebar}
       <div className="min-w-0 flex-1">
         <Header />
+        <WeakPasswordNotice />
         <main className="mx-auto max-w-5xl p-6">{children}</main>
       </div>
     </div>

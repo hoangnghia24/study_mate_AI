@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AiQuestion, api, ApiError, errorText, formatDateTime } from "@/lib/api";
+import { MathText } from "./MathText";
 
 /**
  * Hỏi đáp với AI trên một ghi chú (path = /notes/:id/questions) hoặc cả môn học (path = /subjects/:id/questions).
@@ -94,10 +95,10 @@ export function AskAI({ path, title, hint, placeholder, suggestions }: {
       <ul className="mt-4 space-y-3">
         {items.map((item) => (
           <li key={item.id} className="rounded-lg border border-line p-3 text-sm">
-            <p className="font-semibold wrap-anywhere">🙋 {item.question}</p>
+            <p className="font-semibold wrap-anywhere">🙋 <MathText text={item.question} /></p>
             <p className={`mt-2 whitespace-pre-wrap rounded-lg px-3 py-2 ${item.found ? "bg-violet-soft" : "bg-amber-50 text-warning"}`}>
               {item.found ? "✨ " : "⚠️ "}
-              {item.answer}
+              <MathText text={item.answer} />
             </p>
             {item.sources && item.sources.length > 0 && (
               <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
