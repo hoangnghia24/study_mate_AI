@@ -22,6 +22,7 @@ export function TypedAnswer({ result: r }: { result: Pick<QuestionResult, "text"
       </p>
       {r.gradedBy === "none" && <p className="text-warning wrap-anywhere">AI chưa chấm được câu này nên tạm tính là sai. Hãy tự so với đáp án mẫu.</p>}
       {r.gradedBy === "ai" && r.feedback && <p className="text-muted wrap-anywhere">AI nhận xét: <MathText text={r.feedback} /></p>}
+      {r.gradedBy === "auto" && r.feedback && <p className="text-muted wrap-anywhere">{r.feedback}</p>}
     </div>
   );
 }

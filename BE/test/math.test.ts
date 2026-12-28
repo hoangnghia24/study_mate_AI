@@ -87,6 +87,14 @@ describe("LaTeX trong JSON của AI", () => {
     });
   });
 
+  test("nhân đôi dấu \\ hai lần thì bỏ bớt, trừ ma trận", () => {
+    assert.deepEqual(parseAiJson(String.raw`{"a": "$f'(x)=\\\\lim_{h \\\\to 0}\\\\left(\\frac{u}{v}\\right)$"}`), {
+      a: String.raw`$f'(x)=\lim_{h \to 0}\left(\frac{u}{v}\right)$`,
+    });
+    const matrix = { a: String.raw`$$\begin{cases}x\\yz\end{cases}$$` };
+    assert.deepEqual(parseAiJson(JSON.stringify(matrix)), matrix);
+  });
+
   test("ngoài công thức thì xuống dòng và tab vẫn là xuống dòng và tab; JSON hỏng vẫn báo lỗi", () => {
     assert.deepEqual(parseAiJson(String.raw`{"a": "một\neq\tthai $x$"}`), { a: "một\neq\tthai $x$" });
     assert.throws(() => parseAiJson('{"a": '));

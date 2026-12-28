@@ -4,7 +4,7 @@ import "katex/dist/katex.min.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "StudyMate AI",
+  // Tên trang do PageTitle đặt theo từng đường dẫn; khai báo ở đây thì Next ghi đè lại tên đó.
   description: "Lưu ghi chú, tóm tắt bằng AI, chia sẻ và luyện tập với quiz do AI tạo.",
 };
 

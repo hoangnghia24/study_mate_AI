@@ -27,12 +27,34 @@ export const topicSchema = (focus: QuizFocus = {}) =>
 export const topicListSchema = (focus: QuizFocus = {}): Record<string, object> =>
   focus.topics?.length ? {} : { topics: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 8 } };
 
+/** Các từ không đổi nghĩa chủ đề: "Khái niệm tiến trình", "Định nghĩa tiến trình" và "Tiến trình" là một phần. */
+const FILLER = /(?<![\p{L}\d])(khái niệm|định nghĩa|tổng quan|giới thiệu|về|của|các|definition|concept|overview|introduction|of|the|to)(?![\p{L}\d])/gu;
+const topicWords = (topic: string) => topicKey(topic).replace(FILLER, " ").trim().split(/\s+/).filter(Boolean);
+
+/**
+ * Hai tên có chỉ cùng một phần kiến thức không. Model hay đặt lại tên hơi khác ở quiz sau,
+ * ví dụ "Thuật toán FCFS" và "Thuật toán lập lịch FCFS". Khác số thứ tự ("Định luật 1", "Định luật 2") thì vẫn là hai phần.
+ */
+export function sameTopic(a: string, b: string): boolean {
+  const [short, long] = [topicWords(a), topicWords(b)].sort((x, y) => x.length - y.length);
+  if (!short.length) return topicKey(a) === topicKey(b);
+  if (short.join(" ") === long.join(" ")) return true;
+  if (short.length < 3 || short[0] !== long[0] || short.at(-1) !== long.at(-1)) return false;
+  const extra: string[] = [];
+  let i = 0;
+  for (const word of long) {
+    if (word === short[i]) i++;
+    else extra.push(word);
+  }
+  return i === short.length && extra.every((word) => !/^(\d+|[ivx]+|không|phi|non|not)$/.test(word));
+}
+
 /** Tên chủ đề gọn; trùng chủ đề đã có thì dùng lại đúng cách viết cũ. AI trả sai kiểu thì để trống. */
 export function cleanTopic(raw: unknown, focus: QuizFocus = {}): string {
   if (typeof raw !== "string") return "";
   const topic = raw.normalize("NFC").trim().replace(/\s+/g, " ").replace(/[.:;,]+$/, "").slice(0, TOPIC_MAX).trim();
   const known = [...(focus.topics ?? []), ...(focus.knownTopics ?? [])];
-  const same = known.find((t) => topicKey(t) === topicKey(topic));
+  const same = known.find((t) => topicKey(t) === topicKey(topic)) ?? known.find((t) => sameTopic(t, topic));
   if (same) return same;
   // Model nhỏ đôi khi trả mã kiểu "pha-toi". Để trống, người học bấm "Để AI xếp chủ đề" sau.
   return /^[a-z0-9]+([-_][a-z0-9]+)+$/.test(topic) ? "" : topic;

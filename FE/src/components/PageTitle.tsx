@@ -38,6 +38,10 @@ export function useTitle(title: string | undefined) {
 
 export function PageTitle() {
   const pathname = usePathname();
-  useTitle(TITLES.find(([path]) => path.test(pathname))?.[1] ?? "Ghi chú học tập");
-  return null;
+  const title = TITLES.find(([path]) => path.test(pathname))?.[1] ?? "Ghi chú học tập";
+  // Đặt lại cả khi hai trang liền nhau có cùng tên chung, vì trang trước có thể đã đổi sang tên cụ thể.
+  useEffect(() => {
+    document.title = `${title} · ${APP}`;
+  }, [title, pathname]);
+  return <title>{`${title} · ${APP}`}</title>;
 }
