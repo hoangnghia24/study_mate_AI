@@ -476,7 +476,8 @@ export async function generateFlashcards(content: string, count = FLASHCARD_COUN
 const answerSchema = {
   type: "object",
   properties: {
-    quotes: { type: "array", items: { type: "string" }, maxItems: 3 },
+    // Bắt buộc có câu trích: để tùy ý thì model nhỏ hay bỏ trống. Câu ngoài lề thì found = false và câu trích bị bỏ.
+    quotes: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3 },
     answer: { type: "string" },
     found: { type: "boolean" },
   },
@@ -520,7 +521,7 @@ export async function answerQuestion(content: string, question: string) {
           "Trả về JSON {\"quotes\": [\"...\"], \"answer\": \"...\", \"found\": true/false}. " +
           QUOTE_RULE +
           "answer ngắn gọn, rõ ràng, tối đa 5 câu. " +
-          "Nếu ghi chú không có thông tin để trả lời thì quotes = [], found = false và answer nói rằng ghi chú không đề cập nội dung này. " +
+          "Nếu ghi chú không có thông tin để trả lời thì found = false và answer nói rằng ghi chú không đề cập nội dung này. " +
           languageRule(question + "\n" + content),
         `GHI CHÚ:\n${content}\n\nCÂU HỎI: ${question}`,
         answerSchema,
@@ -569,7 +570,7 @@ export async function answerFromNotes(notes: { title: string; text: string }[], 
           "không dùng kiến thức ngoài. Trả về JSON {\"quotes\": [\"...\"], \"answer\": \"...\", \"found\": true/false, \"notes\": [số]}. " +
           QUOTE_RULE +
           "answer rõ ràng, tối đa 8 câu. notes là số thứ tự các ghi chú có thông tin bạn đã dùng. " +
-          "Nếu các đoạn không có thông tin để trả lời thì quotes = [], found = false, notes = [] và answer nói rằng các ghi chú không đề cập nội dung này. " +
+          "Nếu các đoạn không có thông tin để trả lời thì found = false, notes = [] và answer nói rằng các ghi chú không đề cập nội dung này. " +
           languageRule(question + "\n" + content),
         `${content}\n\nCÂU HỎI: ${question}`,
         subjectAnswerSchema,

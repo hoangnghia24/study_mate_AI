@@ -6,7 +6,8 @@
 /** Câu trích dài hơn thì cắt bớt: người học chỉ cần thấy câu chứa đáp án. */
 const QUOTE_MAX = 400;
 /** Ngắn hơn thì trùng ngẫu nhiên quá dễ, không chứng minh được gì. */
-const MIN_CHARS = 12;
+const MIN_WORDS = 3;
+const MIN_CHARS = 8;
 /** AI chép lệch vài chữ (sai dấu, thiếu từ nối) thì vẫn nhận, miễn là giống câu trong ghi chú từ mức này. */
 const MIN_SIMILARITY = 0.8;
 
@@ -88,7 +89,7 @@ function findSimilar(content: string, quote: string) {
 export function locateQuote(content: string, quote: unknown): string | null {
   if (typeof quote !== "string") return null;
   const target = squash(tidy(quote));
-  if (target.length < MIN_CHARS) return null;
+  if (target.length < MIN_CHARS || words(quote).length < MIN_WORDS) return null;
   const found = findExact(content, target) ?? findSimilar(content, quote);
   return found && tidy(found);
 }
