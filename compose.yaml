@@ -15,6 +15,20 @@ services:
     volumes:
       - ollama_data:/root/.ollama
 
+  # Tùy chọn: máy tìm kiếm trên cả web cho lộ trình ôn. Chạy: docker compose --profile search up -d
+  searxng:
+    image: searxng/searxng:latest
+    profiles: ["search"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-study-mate-local}
+      # Mặc định nghe trên IPv6, máy tắt IPv6 sẽ không khởi động được.
+      GRANIAN_HOST: 0.0.0.0
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+
 volumes:
   mongodb_data:
   ollama_data:

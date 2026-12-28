@@ -25,6 +25,19 @@ const JobsContext = createContext<JobsContextValue>({
   watch: () => () => {},
 });
 
+const JOB_TEXT = {
+  quiz: { label: "📋 Quiz: ", done: "Đã tạo xong quiz", open: "Làm bài" },
+  import: { label: "📄 ", done: "Đã đọc xong", open: "Mở ghi chú" },
+  roadmap: { label: "🗺 Lộ trình: ", done: "Đã lập xong lộ trình", open: "Mở lộ trình" },
+  explore: { label: "🌐 Tìm hiểu thêm: ", done: "Đã tìm hiểu thêm về", open: "Xem kết quả" },
+} satisfies Record<Job["kind"], object>;
+
+function jobHref(job: Job) {
+  if (job.quizId) return `/quizzes/${job.quizId}`;
+  if (job.roadmapId) return `/roadmaps/${job.roadmapId}`;
+  return job.kind === "import" && job.noteId ? `/notes/${job.noteId}` : null;
+}
+
 /** Theo dõi việc chạy nền (tạo quiz lớn, nhập tài liệu) ở mọi trang và báo khi xong. */
 export function JobsProvider({ children }: { children: React.ReactNode }) {
   const toast = useToast();
@@ -48,7 +61,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
       if (job?.status === "running") continue;
       if (job?.status === "done") setDoneCount((n) => n + 1);
       if (watched.current.has(old.id)) continue;
-      if (job?.status === "done") toast(old.kind === "quiz" ? `Đã tạo xong quiz “${job.title}”.` : `Đã đọc xong “${job.title}”.`);
+      if (job?.status === "done") toast(`${JOB_TEXT[job.kind].done} “${job.title}”.`);
       else toast(job ? `“${job.title}”: ${job.message}` : `Việc “${old.title}” bị gián đoạn vì máy chủ khởi động lại.`, "error");
     }
   }, [toast]);
@@ -102,11 +115,11 @@ export function JobsMenu() {
           <p className="mb-2 text-sm font-semibold">Việc AI đang làm</p>
           <ul className="max-h-80 space-y-2 overflow-y-auto">
             {jobs.map((job) => {
-              const href = job.quizId ? `/quizzes/${job.quizId}` : job.kind === "import" && job.noteId ? `/notes/${job.noteId}` : null;
+              const href = jobHref(job);
               return (
                 <li key={job.id} className="rounded-lg border border-line p-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-semibold wrap-anywhere">{job.kind === "quiz" ? "📋 Quiz: " : "📄 "}{job.title}</span>
+                    <span className="font-semibold wrap-anywhere">{JOB_TEXT[job.kind].label}{job.title}</span>
                     {job.status !== "running" && (
                       <button onClick={() => remove(job.id)} className="text-muted hover:text-danger" aria-label={`Bỏ “${job.title}” khỏi danh sách`}>✕</button>
                     )}
@@ -119,7 +132,7 @@ export function JobsMenu() {
                   <p className={job.status === "failed" ? "text-danger" : "text-muted"}>{job.message}</p>
                   {job.status === "done" && href && (
                     <Link href={href} onClick={() => setOpen(false)} className="font-semibold text-primary">
-                      {job.kind === "quiz" ? "Làm bài" : "Mở ghi chú"} →
+                      {JOB_TEXT[job.kind].open} →
                     </Link>
                   )}
                 </li>

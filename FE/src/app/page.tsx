@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PlanToday } from "@/components/PlanToday";
 import { ProgressChart } from "@/components/ProgressChart";
 import { api, errorText, formatDateTime, Stats } from "@/lib/api";
 
@@ -39,6 +40,8 @@ export default function DashboardPage() {
         </div>
         <Link href="/notes/new" className="btn-primary">+ Tạo ghi chú</Link>
       </div>
+
+      <PlanToday />
 
       {totals.mistakes > 0 && (
         <Link href="/review" className="card mb-6 flex items-center justify-between gap-4 border-amber-200 bg-amber-50 p-4 hover:shadow-sm">

@@ -14,6 +14,7 @@ import { notesRouter } from "./routes/notes.js";
 import { noteToolsRouter } from "./routes/noteTools.js";
 import { quizzesRouter } from "./routes/quizzes.js";
 import { reviewRouter } from "./routes/review.js";
+import { roadmapsRouter } from "./routes/roadmaps.js";
 import { statsRouter } from "./routes/stats.js";
 import { subjectsRouter } from "./routes/subjects.js";
 import { weakTopicsRouter } from "./routes/weakTopics.js";
@@ -48,6 +49,7 @@ app.use("/api/v1/review", learner, reviewRouter);
 app.use("/api/v1/quizzes", learner, quizzesRouter);
 app.use("/api/v1/stats", learner, statsRouter);
 app.use("/api/v1/exams", learner, examsRouter);
+app.use("/api/v1/roadmaps", learner, roadmapsRouter);
 app.use("/api/v1/jobs", learner, jobsRouter);
 // Admin: thêm trang thống kê toàn trang và quản lý tài khoản.
 app.use("/api/v1/admin", requireAuth, requireRole("admin"), adminRouter);

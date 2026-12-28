@@ -240,6 +240,12 @@ export default function NoteDetailPage() {
           <FlashcardPanel noteId={id} />
 
           <section className="card p-5">
+            <h2 className="font-semibold">🗺 Lộ trình ôn</h2>
+            <p className="mb-3 mt-1 text-xs text-muted">AI chia tài liệu thành các chặng học, tìm thêm thông tin trên mạng và xếp lịch theo ngày thi.</p>
+            <Link href={`/roadmaps?noteId=${id}`} className="btn-outline w-full">Lập lộ trình từ ghi chú này</Link>
+          </section>
+
+          <section className="card p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold">Lịch sử luyện tập</h2>
               {best !== null && <span className="badge bg-primary-soft text-primary">Cao nhất {best.score}/{best.total}</span>}

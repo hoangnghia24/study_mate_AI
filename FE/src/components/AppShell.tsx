@@ -42,6 +42,7 @@ function MainNav({ pathname }: { pathname: string }) {
       <Link href="/notes" className={navClass(inNotes && !shared)}>📝 Ghi chú</Link>
       <Link href="/notes?scope=shared" className={navClass(pathname === "/notes" && shared)}>🤝 Được chia sẻ</Link>
       <Link href="/ask" className={navClass(pathname === "/ask")}>💬 Hỏi AI theo môn</Link>
+      <Link href="/roadmaps" className={navClass(pathname.startsWith("/roadmaps"))}>🗺 Lộ trình ôn</Link>
       <Link href="/review" className={navClass(pathname === "/review")}>🎯 Ôn câu sai</Link>
       <Link href="/review/weak" className={navClass(pathname === "/review/weak")}>📉 Phần yếu</Link>
       <Link href="/review/flashcards" className={navClass(pathname === "/review/flashcards")}>🃏 Ôn thẻ</Link>

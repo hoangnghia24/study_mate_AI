@@ -1,0 +1,10 @@
+# SearXNG cho phần "Tìm hiểu thêm trên mạng" của lộ trình ôn (xem README, mục "Lộ trình ôn").
+use_default_settings: true
+server:
+  # Chỉ backend trên cùng máy gọi tới nên không cần chặn bot.
+  limiter: false
+search:
+  # Backend đọc kết quả dạng JSON; mặc định SearXNG chỉ bật html.
+  formats:
+    - html
+    - json
