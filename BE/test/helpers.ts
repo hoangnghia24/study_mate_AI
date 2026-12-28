@@ -26,11 +26,15 @@ let questionCounter = 0;
 
 type FakeSchema = { minItems?: number; enum?: string[]; items?: { properties?: Record<string, FakeSchema> } };
 
-/** Một câu giả đúng dạng mà schema yêu cầu. Ghi chú trong test phải có cụm "hướng kết nối" để câu điền từ hợp lệ. */
+/** Các dòng "Ý 1: ...", "Ý 2: ..." để AI giả chép ra câu đúng/sai và điền từ (hai dạng này phải có thật trong ghi chú). */
+export const FACT_LINES = Array.from({ length: 60 }, (_, i) => `Ý ${i + 1}: TCP là giao thức hướng kết nối.`);
+
+/** Một câu giả đúng dạng mà schema yêu cầu. */
 function fakeQuestion(fields: Record<string, FakeSchema>, i: number) {
   const n = ollama.mode === "repeat" ? `lặp ${i}` : `số ${++questionCounter}`;
-  if (fields.fact) return { fact: `Ý ${n}: TCP hướng kết nối.`, wrongVersion: `Ý ${n}: TCP phi kết nối.` };
-  if (fields.sentence) return { sentence: `Ý ${n}: TCP là giao thức hướng kết nối.`, answer: "hướng kết nối", alternatives: ["connection-oriented"] };
+  const fact = FACT_LINES[(ollama.mode === "repeat" ? i : questionCounter) % FACT_LINES.length];
+  if (fields.fact) return { fact, wrongVersion: fact.replace("hướng kết nối", "phi trạng thái") };
+  if (fields.sentence) return { sentence: fact, answer: "hướng kết nối", alternatives: ["connection-oriented"] };
   if (!fields.options) return { question: `Vì sao có ý ${n}?`, answer: "Vì TCP cần thiết lập kết nối trước." };
   return {
     question: ollama.mode === "repeat" ? `Câu ${n}?` : `Câu hỏi ${n}?`,

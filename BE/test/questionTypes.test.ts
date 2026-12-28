@@ -1,8 +1,9 @@
 /** Test các dạng câu hỏi mới (đúng/sai, điền từ, trả lời ngắn) và quiz theo phần yếu. */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, beforeEach, describe, test } from "node:test";
 import request from "supertest";
-import { ollama, setup } from "./helpers.js";
+import { FACT_LINES, ollama, setup } from "./helpers.js";
 
 const ctx = await setup();
 const { differingSentences, parseQuestion, validateGrade, validateTopics } = await import("../src/ai/questionTypes.js");
@@ -25,14 +26,14 @@ const NOTE = "Giao thức TCP là giao thức hướng kết nối, bắt tay ba
 
 type Auth = { Authorization: string };
 async function register(name: string, email: string) {
-  const res = await api.post(`${V}/auth/register`).send({ name, email, password: "123456" });
+  const res = await api.post(`${V}/auth/register`).send({ name, email, password: randomUUID() });
   return { id: res.body.data.user.id as string, auth: { Authorization: `Bearer ${res.body.data.token}` } as Auth };
 }
 const an = await register("An", "an@types.vn");
 const binh = await register("Bình", "binh@types.vn");
 const subjectId = (await api.post(`${V}/subjects`).set(an.auth).send({ name: "Mạng" })).body.data.id as string;
 const newNote = async (title: string) =>
-  (await api.post(`${V}/notes`).set(an.auth).send({ title, content: NOTE, subjectId })).body.data.id as string;
+  (await api.post(`${V}/notes`).set(an.auth).send({ title, content: [NOTE, ...FACT_LINES].join("\n"), subjectId })).body.data.id as string;
 
 describe("So câu trả lời gõ tay", () => {
   test("bỏ qua hoa thường, dấu câu, khoảng trắng; gõ không dấu cũng được", () => {
@@ -58,30 +59,32 @@ describe("So câu trả lời gõ tay", () => {
 
 describe("Kiểm tra câu hỏi AI tạo", () => {
   test("điền từ: code tạo chỗ trống từ câu đầy đủ", () => {
-    const q = parseQuestion("fill", { quote: NOTE, topic: "TCP", sentence: "TCP là giao thức Hướng kết nối.", answer: "hướng kết nối", alternatives: ["Hướng kết nối", "connection-oriented"] }, NOTE)!;
-    assert.equal(q.question, "TCP là giao thức _____.");
+    const q = parseQuestion("fill", { topic: "TCP", sentence: "Giao thức TCP là giao thức Hướng kết nối, bắt tay ba bước SYN, SYN-ACK, ACK rồi mới truyền dữ liệu.", answer: "hướng kết nối", alternatives: ["Hướng kết nối", "connection-oriented"] }, NOTE)!;
+    assert.equal(q.question, "Giao thức TCP là giao thức _____, bắt tay ba bước SYN, SYN-ACK, ACK rồi mới truyền dữ liệu.");
     assert.deepEqual(q.acceptedAnswers, ["hướng kết nối", "connection-oriented"]);
     assert.equal(q.quote, NOTE);
   });
   test("điền từ: loại câu lộ đáp án, đáp án không có trong câu hoặc không có trong ghi chú", () => {
     const bad = (sentence: string, answer: string) => assert.equal(parseQuestion("fill", { sentence, answer }, NOTE), null, sentence);
-    bad("Kết nối TCP là kết nối tin cậy.", "kết nối");
-    bad("TCP bắt tay ba bước.", "SYN");
-    bad("UDP là giao thức phi kết nối nhanh.", "phi kết nối");
+    bad(NOTE, "giao thức"); // xuất hiện hai lần
+    bad(NOTE, "UDP");
+    bad(NOTE.replace("TCP", "UDP"), "hướng kết nối"); // câu bịa
     bad("TCP.", "TCP");
-    bad("Gói SYNACK được gửi ở bước hai.", "SYN");
   });
   test("đúng/sai: đáp án luôn khớp với bản được hỏi", () => {
-    const raw = { topic: "TCP", fact: "TCP hướng kết nối.", wrongVersion: "TCP phi kết nối." };
+    const raw = { topic: "TCP", fact: FACT_LINES[0], wrongVersion: "Ý 1: TCP là giao thức phi kết nối." };
     const seen = new Set<string>();
     for (let i = 0; i < 60; i++) {
-      const q = parseQuestion("truefalse", raw, NOTE)!;
+      const q = parseQuestion("truefalse", raw, FACT_LINES[0])!;
       assert.equal(q.correctKey, q.question === raw.fact ? "A" : "B");
       assert.deepEqual(q.options.map((o) => o.text), ["Đúng", "Sai"]);
-      if (q.correctKey === "B") assert.match(q.explanation, /TCP hướng kết nối/);
+      if (q.correctKey === "B") assert.match(q.explanation, /TCP là giao thức hướng kết nối/);
       seen.add(q.correctKey!);
     }
     assert.equal(seen.size, 2);
+  });
+  test("đúng/sai: loại câu mà bản đúng không có trong ghi chú", () => {
+    assert.equal(parseQuestion("truefalse", { fact: NOTE.replace("TCP", "UDP"), wrongVersion: "UDP là giao thức rất nhanh." }, NOTE), null);
   });
   test("đúng/sai: loại bản sai không chắc là sai, chỉ lấy câu có khác biệt", () => {
     const content = "Lục lạp chứa diệp lục. Pha sáng cần ánh sáng. Rubisco cố định cacbon ở 25 độ.";
@@ -132,7 +135,7 @@ describe("Quiz nhiều dạng câu", () => {
     const quizId = await makeQuiz(await newNote("Trộn dạng"), { count: 8, types: ["choice", "truefalse", "fill", "short"] });
     const questions = await details(quizId);
     assert.deepEqual(questions.map((q) => q.type), ["choice", "choice", "truefalse", "truefalse", "fill", "fill", "short", "short"]);
-    assert.ok(questions.every((q) => q.quote === NOTE && q.topic));
+    assert.ok(questions.every((q) => [NOTE, ...FACT_LINES].includes(q.quote!) && q.topic));
     const pub = JSON.stringify((await api.get(`${V}/quizzes/${quizId}`).set(an.auth)).body);
     for (const secret of ["acceptedAnswers", "correctKey", "quote", "explanation", "connection-oriented"]) assert.ok(!pub.includes(secret), secret);
   });

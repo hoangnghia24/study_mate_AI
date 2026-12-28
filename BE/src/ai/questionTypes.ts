@@ -23,11 +23,12 @@ const FIELDS: Record<TextType, Record<string, object>> = {
     answer: { type: "string" },
     alternatives: { type: "array", items: { type: "string" }, maxItems: 3 },
   },
-  short: { question: { type: "string" }, answer: { type: "string" } },
+  // Hai dạng trên đã chép câu của ghi chú vào fact, sentence nên không cần quote riêng.
+  short: { quote: { type: "string" }, question: { type: "string" }, answer: { type: "string" } },
 };
 
 const schemaFor = (type: TextType, count: number, focus: QuizFocus) => {
-  const properties = { quote: { type: "string" }, topic: topicSchema(focus), ...FIELDS[type] };
+  const properties = { topic: topicSchema(focus), ...FIELDS[type] };
   return {
     type: "object",
     properties: {
@@ -41,29 +42,32 @@ const schemaFor = (type: TextType, count: number, focus: QuizFocus) => {
 function rulesFor(type: TextType, count: number) {
   if (type === "truefalse") {
     return (
-      `Bạn chọn đúng ${count} ý quan trọng khác nhau trong ghi chú học tập để làm câu đúng/sai. Với mỗi ý: ` +
-      "fact là đúng một câu khẳng định dưới 25 từ, đầy đủ, đúng với ghi chú. " +
+      `Bạn chọn đúng ${count} câu quan trọng khác nhau trong ghi chú học tập để làm câu đúng/sai. Với mỗi câu: ` +
+      "fact là đúng một câu chép nguyên văn từ ghi chú, tự nó đủ nghĩa. " +
       "wrongVersion là chính câu đó nhưng đổi một chi tiết quan trọng (tên gọi, con số, nơi chốn hoặc vai trò) thành chi tiết khác, " +
       "để câu trở thành sai so với ghi chú; giữ nguyên phần còn lại, không thêm từ \"không\". "
     );
   }
   if (type === "fill") {
     return (
-      `Bạn chọn đúng ${count} ý quan trọng khác nhau trong ghi chú học tập để làm câu điền từ. Với mỗi ý: ` +
-      "sentence là đúng một câu khẳng định dưới 25 từ, đầy đủ, đúng với ghi chú. " +
+      `Bạn chọn đúng ${count} câu quan trọng khác nhau trong ghi chú học tập để làm câu điền từ. Với mỗi câu: ` +
+      "sentence là đúng một câu chép nguyên văn từ ghi chú, tự nó đủ nghĩa. " +
       "answer là thuật ngữ, tên gọi hoặc con số quan trọng nhất trong sentence, 1 đến 4 từ, chép y nguyên từ sentence và lấy trọn cả cụm từ. " +
       "Khi che answer đi, phần còn lại của sentence phải đủ dữ kiện để chỉ có một đáp án, nên answer chỉ xuất hiện một lần trong sentence. " +
       "alternatives là các cách viết khác của chính answer như tên viết tắt hoặc tên tiếng Anh; không có thì để mảng rỗng. "
     );
   }
   return (
-    `Bạn tạo đúng ${count} câu hỏi trả lời ngắn từ ghi chú học tập. Mỗi câu chỉ hỏi một ý (là gì, vì sao, để làm gì, khác nhau thế nào), ` +
+    `Bạn tạo đúng ${count} câu hỏi trả lời ngắn từ ghi chú học tập. ${QUOTE_FIRST_RULE}rồi đặt câu hỏi mà câu đó trả lời được. Mỗi câu chỉ hỏi một ý (là gì, vì sao, để làm gì, khác nhau thế nào), ` +
     "trả lời được trong 1-2 câu. answer là đáp án mẫu 1-2 câu, đủ ý, chỉ dùng nội dung ghi chú. " +
     "Không hỏi câu mơ hồ có nhiều cách trả lời. "
   );
 }
 
 const sentences = (text: string) => text.normalize("NFC").trim().split(/(?<=[.!?…;])\s+/);
+
+/** Ghi chú có nguyên văn (trọn từ) đoạn này, bỏ qua hoa thường và dấu câu. */
+const inNote = (content: string, text: string) => ` ${normalizeAnswer(content)} `.includes(` ${normalizeAnswer(text)} `);
 
 /** Hai từ chỉ lệch nhau tối đa một ký tự, ví dụ "carbon" và "cacbon". */
 function almostSame(a: string, b: string) {
@@ -84,7 +88,7 @@ export function differingSentences(fact: string, wrong: string, content: string)
   const wrongs = sentences(wrong);
   if (facts.length !== wrongs.length) return null;
   const at = facts.findIndex((s, i) => normalizeAnswer(s) !== normalizeAnswer(wrongs[i]));
-  if (at < 0 || ` ${normalizeAnswer(content)} `.includes(` ${normalizeAnswer(wrongs[at])} `)) return null;
+  if (at < 0 || inNote(content, wrongs[at])) return null;
   const a = normalizeAnswer(facts[at]).split(" ");
   const b = normalizeAnswer(wrongs[at]).split(" ");
   const changed = a.length === b.length ? a.flatMap((word, i) => (word === b[i] ? [] : [i])) : [];
@@ -95,7 +99,6 @@ export function differingSentences(fact: string, wrong: string, content: string)
 /** Đổi một câu AI trả về thành câu hỏi hợp lệ, hoặc null nếu câu hỏng (bỏ riêng câu đó, không bỏ cả lượt). */
 export function parseQuestion(type: TextType, raw: unknown, content: string, focus: QuizFocus = {}): QuizQuestion | null {
   const q = (raw ?? {}) as Record<string, unknown>;
-  const quote = locateQuote(content, q.quote);
 
   // Model nhỏ hay ghi nhầm câu nào đúng, câu nào sai. Nên AI viết cả hai bản, còn code chọn bản nào được hỏi.
   if (type === "truefalse") {
@@ -103,6 +106,9 @@ export function parseQuestion(type: TextType, raw: unknown, content: string, foc
     const pair = differingSentences(q.fact.slice(0, 2000), q.wrongVersion.slice(0, 2000), content);
     if (!pair) return null;
     const [fact, wrong] = pair;
+    // Bản đúng phải có nguyên văn trong ghi chú: AI chép lệch một từ là đáp án có thể sai.
+    const quote = locateQuote(content, fact);
+    if (!quote || !inNote(content, fact)) return null;
     const vietnamese = isVietnamese(content);
     const askFact = Math.random() < 0.5;
     return {
@@ -116,29 +122,35 @@ export function parseQuestion(type: TextType, raw: unknown, content: string, foc
     };
   }
 
-  const base = { type, topic: cleanTopic(q.topic, focus), options: [], explanation: "", quote };
+  const base = { type, topic: cleanTopic(q.topic, focus), options: [], explanation: "" };
   if (!isText(q.answer)) return null;
   if (type === "short") {
     if (!isText(q.question)) return null;
-    return { ...base, question: q.question.trim().slice(0, 1000), acceptedAnswers: [q.answer.trim().slice(0, 1000)] };
+    return {
+      ...base,
+      question: q.question.trim().slice(0, 1000),
+      acceptedAnswers: [q.answer.trim().slice(0, 1000)],
+      quote: locateQuote(content, q.quote),
+    };
   }
 
   // Điền từ: AI viết câu đầy đủ, code tạo chỗ trống nên chắc chắn đáp án khớp với câu.
   if (!isText(q.sentence)) return null;
   const answer = q.answer.normalize("NFC").trim().replace(/[.,;:]+$/, "");
-  const wanted = normalizeAnswer(answer);
-  // Đáp án ngắn, có thật trong ghi chú và xuất hiện đúng một lần (trọn từ) trong câu.
-  if (!wanted || answer.length > FILL_MAX || !` ${normalizeAnswer(content)} `.includes(` ${wanted} `)) return null;
+  if (!normalizeAnswer(answer) || answer.length > FILL_MAX) return null;
   const pattern = answer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const blank = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu");
   // AI chép cả đoạn thì chỉ lấy câu có đáp án.
-  const parts = (sentences(q.sentence.slice(0, 2000)).find((s) => blank.test(s)) ?? "").split(blank);
-  if (parts.length !== 2 || normalizeAnswer(parts.join(" ")).length < 10) return null;
+  const sentence = sentences(q.sentence.slice(0, 2000)).find((s) => blank.test(s)) ?? "";
+  const quote = locateQuote(content, sentence);
+  const parts = sentence.split(blank);
+  // Câu có nguyên văn trong ghi chú và đáp án xuất hiện đúng một lần (trọn từ) trong câu.
+  if (!quote || !inNote(content, sentence) || parts.length !== 2 || normalizeAnswer(parts.join(" ")).length < 10) return null;
   const question = parts.join(BLANK);
   const others = Array.isArray(q.alternatives) ? q.alternatives.filter(isText).map((a) => a.trim().slice(0, FILL_MAX)) : [];
   const acceptedAnswers = [answer];
   for (const other of others) if (normalizeAnswer(other) && !matchesText(other, acceptedAnswers)) acceptedAnswers.push(other);
-  return { ...base, question, acceptedAnswers };
+  return { ...base, question, acceptedAnswers, quote };
 }
 
 /** Tạo tối đa `count` câu một dạng. Ghi chú không đủ ý thì trả về ít hơn. */
@@ -153,7 +165,7 @@ async function generateOneType(type: TextType, content: string, count: number, f
     const batch = await withRetry(
       () =>
         callOllama(
-          rulesFor(type, need) + QUOTE_FIRST_RULE + "rồi mới viết các phần còn lại dựa vào câu đó. Chỉ dùng nội dung ghi chú, không trùng câu hỏi. " + topicRule(focus) + languageRule(content),
+          rulesFor(type, need) + "Chỉ dùng nội dung ghi chú, không trùng câu hỏi. " + topicRule(focus) + languageRule(content),
           sections[round % sections.length] + avoidText(questions.map((q) => q.question), focus),
           schemaFor(type, need, focus),
           NOTE_CTX,
