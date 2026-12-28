@@ -1,5 +1,6 @@
 /** Câu trích nguồn: code tự dò câu AI trích trong ghi chú, câu không có thật thì không được hiện như trích dẫn. */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, test } from "node:test";
 import supertest from "supertest";
 import { locateQuote } from "../src/ai/quote.js";
@@ -30,17 +31,18 @@ describe("locateQuote", () => {
   });
   test("không cắt giữa từ: cổng 44 không phải cổng 443", () => assert.equal(locateQuote(NOTE, "Máy chủ HTTPS lắng nghe ở cổng 44"), null));
   test("câu bịa, quá ngắn hoặc không phải chữ", () => {
-    for (const bad of ["IPv6 dùng địa chỉ dài 128 bit nên không bao giờ hết.", "TCP", "", "...", null, undefined, 5, ["TCP"]]) {
+    for (const bad of ["IPv6 dùng địa chỉ dài 128 bit nên không bao giờ hết.", "TCP", "giao thức", "", "...", null, undefined, 5, ["TCP"]]) {
       assert.equal(locateQuote(NOTE, bad), null, String(bad));
     }
   });
   test("ghi chú HTML: qua thẻ in đậm và hàng trong bảng", () => {
     const text = noteText(
       "<p><strong>Khóa chính</strong> xác định duy nhất mỗi hàng.</p>" +
-        "<table><tbody><tr><th><p>Dịch vụ</p></th><th><p>Cổng</p></th></tr><tr><td><p>Thư điện tử SMTP</p></td><td><p>25</p></td></tr></tbody></table>",
+        "<table><tbody><tr><th><p>Dịch vụ</p></th><th><p>Cổng</p></th></tr><tr><td><p>Thư điện tử SMTP</p></td><td><p>25</p></td></tr><tr><td><p>DNS</p></td><td><p>53 UDP</p></td></tr></tbody></table>",
     );
     assert.equal(locateQuote(text, "Khóa chính xác định duy nhất mỗi hàng."), "Khóa chính xác định duy nhất mỗi hàng.");
     assert.equal(locateQuote(text, "Thư điện tử SMTP | 25"), "Thư điện tử SMTP 25");
+    assert.equal(locateQuote(text, "DNS | 53 UDP"), "DNS 53 UDP");
   });
   test("câu rất dài được cắt bớt ở ranh giới từ", () => {
     const long = Array.from({ length: 200 }, (_, i) => `từ${i}`).join(" ");
@@ -60,7 +62,7 @@ before(async () => {
   const { app, teardown: stop } = await setup();
   teardown = stop;
   api = supertest(app);
-  const { body } = await api.post(`${V}/auth/register`).send({ name: "Trích", email: "trich@test.vn", password: "matkhau123" });
+  const { body } = await api.post(`${V}/auth/register`).send({ name: "Trích", email: "trich@test.vn", password: randomUUID() });
   auth = { Authorization: `Bearer ${body.data.token}` };
   subjectId = (await api.post(`${V}/subjects`).set(auth).send({ name: "Mạng", color: "#2E5E52" })).body.data.id;
   noteId = (await api.post(`${V}/notes`).set(auth).send({ title: "Giao vận", content: NOTE, subjectId })).body.data.id;
