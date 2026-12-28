@@ -10,9 +10,22 @@ export type User = {
   locked: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  /** Mật khẩu đặt từ trước không đạt yêu cầu hiện tại, cần nhắc đổi. */
+  weakPassword: boolean;
+  /** Đang bật xác thực hai bước. */
+  twoFactor: boolean;
 };
 
 export type AuthResult = { token: string; user: User };
+
+/** Đúng mật khẩu nhưng tài khoản bật xác thực hai bước: gửi challenge kèm mã tới /auth/login/2fa. */
+export type SignInResult = AuthResult | { twoFactor: true; challenge: string };
+
+/** Đăng ký: có tài khoản luôn, hoặc phải nhập mã gửi qua email (khi máy chủ gửi được email). */
+export type SignUpResult = AuthResult | { verifyEmail: true; signupId: string };
+
+/** Một thiết bị đang đăng nhập. */
+export type LoginSession = { id: string; current: boolean; userAgent: string; ip: string; createdAt: string; lastSeenAt: string };
 
 export type AiSummary = { points: string[]; generatedAt: string; model: string };
 

@@ -32,7 +32,7 @@ const LONG = "Giao thức TCP là giao thức hướng kết nối, bắt tay ba
 type Auth = { Authorization: string };
 const bearer = (token: string): Auth => ({ Authorization: `Bearer ${token}` });
 async function register(name: string, email: string) {
-  const res = await api.post(`${V}/auth/register`).send({ name, email, password: "123456" });
+  const res = await api.post(`${V}/auth/register`).send({ name, email, password: "meo-an-ca-7" });
   return { id: res.body.data.user.id as string, auth: bearer(res.body.data.token) };
 }
 const ha = await register("Hà", "ha@study.vn");
@@ -77,19 +77,19 @@ describe("Tài khoản", () => {
   test("đổi mật khẩu: cần đúng mật khẩu cũ, thiết bị khác bị đăng xuất", async () => {
     const lan = await register("Lan", "lan@study.vn");
     const change = (body: object) => api.post(`${V}/auth/change-password`).set(lan.auth).send(body);
-    assert.ok((await change({ currentPassword: "sai", newPassword: "abcdef" })).body.error.details.currentPassword);
-    assert.ok((await change({ currentPassword: "123456", newPassword: "abc" })).body.error.details.newPassword);
-    const ok = await change({ currentPassword: "123456", newPassword: "abcdef" });
+    assert.ok((await change({ currentPassword: "sai", newPassword: "cho-gam-trang" })).body.error.details.currentPassword);
+    assert.ok((await change({ currentPassword: "meo-an-ca-7", newPassword: "abc" })).body.error.details.newPassword);
+    const ok = await change({ currentPassword: "meo-an-ca-7", newPassword: "cho-gam-trang" });
     assert.equal(ok.status, 200);
     assert.equal((await api.get(`${V}/auth/me`).set(lan.auth)).status, 401);
     assert.equal((await api.get(`${V}/auth/me`).set(bearer(ok.body.data.token))).status, 200);
     const login = (password: string) => api.post(`${V}/auth/login`).send({ email: "lan@study.vn", password });
-    assert.equal((await login("123456")).status, 401);
-    assert.equal((await login("abcdef")).status, 200);
+    assert.equal((await login("meo-an-ca-7")).status, 401);
+    assert.equal((await login("cho-gam-trang")).status, 200);
   });
 
   test("nhập sai mật khẩu cũ quá 5 lần thì bị chặn", async () => {
-    const send = () => api.post(`${V}/auth/change-password`).set(nam.auth).send({ currentPassword: "sai", newPassword: "abcdef" });
+    const send = () => api.post(`${V}/auth/change-password`).set(nam.auth).send({ currentPassword: "sai", newPassword: "cho-gam-trang" });
     for (let i = 0; i < 5; i++) assert.equal((await send()).status, 400);
     assert.equal((await send()).status, 429);
   });
@@ -109,7 +109,7 @@ describe("Tài khoản", () => {
     const token = new URL(link).searchParams.get("token");
     assert.ok(!JSON.stringify(await User.findById(minh.id).lean()).includes(token!)); // DB chỉ giữ mã băm
 
-    const reset = (t: unknown, password = "matkhaumoi") => api.post(`${V}/auth/reset-password`).send({ token: t, password });
+    const reset = (t: unknown, password = "ca-loi-nguoc-2") => api.post(`${V}/auth/reset-password`).send({ token: t, password });
     assert.equal((await reset("bia-dat")).body.error.code, "RESET_LINK_INVALID");
     assert.equal((await reset({ $ne: null })).body.error.code, "RESET_LINK_INVALID");
     assert.equal((await reset(token, "123")).body.error.code, "VALIDATION_ERROR");
@@ -117,13 +117,13 @@ describe("Tài khoản", () => {
     assert.equal(done.status, 200);
     assert.equal((await api.get(`${V}/auth/me`).set(minh.auth)).status, 401); // phiên cũ bị đăng xuất
     assert.equal((await reset(token)).body.error.code, "RESET_LINK_INVALID");
-    assert.equal((await api.post(`${V}/auth/login`).send({ email: "minh@study.vn", password: "matkhaumoi" })).status, 200);
+    assert.equal((await api.post(`${V}/auth/login`).send({ email: "minh@study.vn", password: "ca-loi-nguoc-2" })).status, 200);
   });
 
   test("link hết hạn và tài khoản bị khóa thì không đặt lại được", async () => {
     const make = async () =>
       new URL((await api.post(`${V}/admin/users/${nam.id}/reset-link`).set(adminUser.auth)).body.data.link).searchParams.get("token");
-    const reset = (token: unknown) => api.post(`${V}/auth/reset-password`).send({ token, password: "abcdef" });
+    const reset = (token: unknown) => api.post(`${V}/auth/reset-password`).send({ token, password: "cho-gam-trang" });
     const expired = await make();
     await User.updateOne({ _id: nam.id }, { resetExpiresAt: new Date(Date.now() - 1000) });
     assert.equal((await reset(expired)).body.error.code, "RESET_LINK_INVALID");
