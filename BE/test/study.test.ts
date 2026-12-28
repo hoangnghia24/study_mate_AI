@@ -14,7 +14,7 @@ const { Quiz } = await import("../src/models/Quiz.js");
 const { User } = await import("../src/models/User.js");
 const { readDocx, readPptx } = await import("../src/pdf/officeText.js");
 const { resetAiRateLimit, resetLoginLimit } = await import("../src/utils/rateLimit.js");
-const { dayKey, isDue, review } = await import("../src/utils/schedule.js");
+const { dayKey, isDue, previewDays, review } = await import("../src/utils/schedule.js");
 const { splitChunks } = await import("../src/utils/subjectIndex.js");
 const { purgeOldTrash } = await import("../src/utils/trash.js");
 
@@ -268,21 +268,86 @@ describe("Quiz: xem lại lần làm, sửa, báo sai, xóa", () => {
 });
 
 describe("Thẻ ghi nhớ: lịch ôn và sửa thẻ", () => {
-  test("lịch 1 → 3 → 7 → 14 → 30 → 60 ngày theo giờ Việt Nam; quên thì về đầu", () => {
-    let now = new Date("2026-03-01T16:30:00Z"); // 23:30 ngày 1/3 ở Việt Nam
-    let card: { known?: boolean; box?: number; dueAt?: Date | null } = {};
-    const days: string[] = [];
-    for (let i = 0; i < 7; i++) {
-      card = review(card, true, now);
-      days.push(dayKey(card.dueAt!));
+  type Card = Parameters<typeof review>[0];
+  const start = new Date("2026-03-01T16:30:00Z"); // 23:30 ngày 1/3 ở Việt Nam
+  const daysUntil = (card: Card, now: Date) => (Date.parse(dayKey(card.dueAt!)) - Date.parse(dayKey(now))) / 86400_000;
+  /** Ôn thẻ mới lần lượt theo các mức, mỗi lần đúng ngày hẹn; trả về các khoảng hẹn. */
+  function study(ratings: Parameters<typeof review>[1][]) {
+    let now = start;
+    let card: Card = {};
+    const gaps = ratings.map((rating) => {
+      card = { ...card, ...review(card, rating, now) };
+      const gap = daysUntil(card, now);
       now = card.dueAt!;
-    }
-    assert.deepEqual(days, ["2026-03-02", "2026-03-05", "2026-03-12", "2026-03-26", "2026-04-25", "2026-06-24", "2026-08-23"]);
-    const early = review(card, true, new Date(card.dueAt!.getTime() - 86400_000));
-    assert.deepEqual(early.dueAt, card.dueAt); // ôn sớm không đẩy lịch xa thêm
-    const forgot = review(card, false, now);
-    assert.equal(forgot.box, 0);
+      return gap;
+    });
+    return { card, gaps, now };
+  }
+
+  test("FSRS: thẻ mới hẹn theo mức nhớ, tính ngày theo giờ Việt Nam", () => {
+    assert.deepEqual(previewDays({}, start), { again: 0, hard: 1, good: 2, easy: 8 });
+    const { card } = study(["good"]);
+    assert.equal(card.dueAt!.toISOString(), "2026-03-02T17:00:00.000Z"); // 0 giờ ngày 3/3
+    assert.equal(isDue(card, new Date("2026-03-02T16:59:00Z")), false);
+  });
+
+  test("người nhớ tốt được hẹn xa dần, người hay thấy khó ôn dày hơn, tối đa một năm", () => {
+    const good = study(["good", "good", "good", "good"]).gaps;
+    const hard = study(["hard", "hard", "hard", "hard"]).gaps;
+    const easy = study(["easy", "easy", "easy", "easy"]).gaps;
+    good.forEach((gap, i) => {
+      if (i) assert.ok(gap > good[i - 1], String(good));
+      assert.ok(hard[i] < gap && gap < easy[i], `${hard} | ${good} | ${easy}`);
+    });
+    assert.equal(study(Array(8).fill("easy")).gaps.at(-1), 365);
+  });
+
+  test("quên thì ôn lại ngay và lần hẹn sau gần hơn nhiều; quên nhiều lần thì thẻ khó dần", () => {
+    const { card, gaps, now } = study(["good", "good", "good"]);
+    const forgot = { ...card, ...review(card, "again", now) };
+    assert.equal(forgot.known, false);
     assert.equal(isDue(forgot, now), true);
+    const relearned = { ...forgot, ...review(forgot, "good", now) };
+    assert.ok(daysUntil(relearned, now) >= 1 && daysUntil(relearned, now) < gaps[2]);
+    assert.ok(relearned.difficulty! > card.difficulty!);
+  });
+
+  test("ôn thêm trong ngày mà vẫn nhớ thì giữ lịch; ôn sớm hôm khác không kéo lịch lại gần", () => {
+    const { card } = study(["good"]);
+    for (const rating of ["hard", "good", "easy"] as const) {
+      assert.deepEqual(review(card, rating, start), { known: true, dueAt: card.dueAt });
+    }
+    const learned = study(["good", "good", "good"]);
+    const early = new Date(learned.now.getTime() - 5 * 86400_000);
+    assert.ok(review(learned.card, "good", early).dueAt >= learned.card.dueAt!);
+  });
+
+  test("thẻ có lịch cố định cũ giữ ngày hẹn, lần ôn sau tính tiếp từ khoảng hẹn cũ", () => {
+    const dueAt = new Date("2026-03-14T17:00:00Z");
+    const old = { known: true, box: 4, dueAt }; // nấc 4: hẹn 14 ngày
+    assert.equal(isDue(old, new Date("2026-03-14T16:00:00Z")), false);
+    const next = previewDays(old, dueAt);
+    assert.ok(next.hard > 14 && next.good > next.hard && next.easy > next.good, JSON.stringify(next));
+    assert.deepEqual(previewDays({ known: false, box: 0, dueAt }, dueAt), previewDays({}, dueAt)); // từng quên: như thẻ mới
+  });
+
+  test("API nhận bốn mức, trả số ngày hẹn của từng mức; đặt lại thì thành thẻ mới", async () => {
+    const id = await newNote(ha.auth, await newSubject(ha.auth, "Lịch FSRS"), "Thẻ FSRS");
+    const deck = (await api.post(`${V}/notes/${id}/flashcards`).set(ha.auth).send({ count: 5 })).body.data;
+    const isNew = { again: 0, hard: 1, good: 2, easy: 8 };
+    assert.deepEqual(deck.cards[0].nextDays, isNew);
+    assert.deepEqual((await api.get(`${V}/review/flashcards`).set(ha.auth)).body.data.at(-1).nextDays, isNew);
+    const rate = (body: object) => api.patch(`${V}/notes/${id}/flashcards/cards/${deck.cards[0].id}`).set(ha.auth).send(body);
+    const easy = (await rate({ rating: "easy" })).body.data.cards[0];
+    assert.equal(easy.known, true);
+    assert.equal(daysUntil({ dueAt: new Date(easy.dueAt) }, new Date()), 8);
+    const saved = (await FlashcardDeck.findOne({ note: id }))!.cards[0];
+    assert.ok(saved.stability! > 8 && saved.difficulty! >= 1 && saved.reviewedAt);
+    const again = (await rate({ rating: "again" })).body.data.cards[0];
+    assert.deepEqual([again.known, again.due], [false, true]);
+    for (const rating of ["Good", 3, null, ["good"]]) assert.equal((await rate({ rating })).status, 400);
+    const reset = (await api.post(`${V}/notes/${id}/flashcards/reset`).set(ha.auth)).body.data.cards[0];
+    assert.deepEqual([reset.dueAt, reset.nextDays], [null, isNew]);
   });
 
   test("ôn thẻ tới hạn từ mọi ghi chú; sửa, thêm, xóa thẻ", async () => {

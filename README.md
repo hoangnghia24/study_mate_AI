@@ -53,7 +53,7 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 ## Công cụ học tập (v1.2)
 
 - **🃏 Thẻ ghi nhớ AI**: ở trang ghi chú, AI tạo 5–20 thẻ hai mặt (khái niệm ↔ định nghĩa). Trang ôn thẻ cho lật thẻ
-  (bấm hoặc phím Space), đánh dấu "Đã nhớ"/"Chưa nhớ", trộn thẻ, chỉ ôn thẻ chưa nhớ. Tiến độ lưu theo từng người.
+  (bấm hoặc phím Space), tự đánh giá Quên/Khó/Được/Dễ, trộn thẻ, chỉ ôn thẻ chưa nhớ. Tiến độ lưu theo từng người.
 - **💬 Hỏi AI về ghi chú**: đặt câu hỏi, AI chỉ trả lời dựa trên nội dung ghi chú; nếu ghi chú không có thông tin thì
   báo rõ thay vì bịa. Lịch sử hỏi đáp lưu riêng từng người, xóa được.
 - **🎯 Ôn câu sai**: gom các câu trả lời sai ở lần làm gần nhất của mọi quiz. Trả lời lại đúng thì câu được đánh dấu
@@ -69,7 +69,10 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 - **Sửa, xóa, báo sai** câu hỏi (trang "Sửa câu hỏi") và thẻ ghi nhớ ("Xem và sửa" dưới bộ thẻ, tự thêm thẻ được).
   Câu bị báo sai không còn trong Ôn câu sai và Thi thử. Sửa đáp án không đổi điểm các lần đã làm.
 - **Việc nền**: nút ở đầu trang cho biết tiến độ đọc tài liệu và tạo quiz lớn, xong thì báo ở mọi trang.
-- **Ôn thẻ theo lịch**: thẻ đã nhớ quay lại sau 1, 3, 7, 14, 30 rồi 60 ngày; chưa nhớ thì ôn lại ngay. Tổng quan nhắc số thẻ tới hạn.
+- **Ôn thẻ theo lịch FSRS** (thư viện `ts-fsrs`): mỗi thẻ có lịch riêng, tính từ các lần người học tự đánh giá Quên/Khó/Được/Dễ,
+  hẹn lại khi khả năng nhớ còn khoảng 90%, xa nhất một năm. Quên thì ôn lại ngay. Nút đánh giá ghi sẵn số ngày tới lần ôn sau.
+  Tham số chung là bộ mặc định của FSRS. Thẻ đã ôn theo lịch cố định trước đây (1, 3, 7, 14, 30, 60 ngày) giữ ngày hẹn và
+  chuyển sang FSRS ở lần ôn kế tiếp. Tổng quan nhắc số thẻ tới hạn.
 - **Hỏi AI theo môn**: tìm các đoạn liên quan trong mọi ghi chú của môn rồi trả lời, kèm link ghi chú nguồn.
 - **Thi thử**: trộn câu từ nhiều ghi chú, đếm giờ theo máy chủ, hết giờ tự nộp.
 - **Biểu đồ tiến bộ** 30 ngày hoặc 12 tuần ở Tổng quan, lọc theo môn, nhắc môn giảm từ 5 điểm phần trăm.
@@ -162,7 +165,7 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | POST | `/quizzes/:id/submit` | Nộp bài, chấm điểm |
 | GET, POST | `/notes/:id/flashcards` | Bộ thẻ ghi nhớ của tôi (null nếu chưa có) / AI tạo bộ thẻ mới `{count}` 5–20 (mặc định 10), thay bộ cũ |
 | POST | `/notes/:id/flashcards/cards` | Tự thêm thẻ `{front, back}` |
-| PATCH, DELETE | `/notes/:id/flashcards/cards/:cardId` | Đánh dấu `{known}` (tính ngày ôn kế tiếp) hoặc sửa `{front, back}` / xóa thẻ |
+| PATCH, DELETE | `/notes/:id/flashcards/cards/:cardId` | Tự đánh giá `{rating}`: `again`, `hard`, `good`, `easy` (tính ngày ôn kế tiếp) hoặc sửa `{front, back}` / xóa thẻ |
 | GET | `/review/flashcards` | Thẻ tới ngày ôn của mọi ghi chú |
 | POST | `/notes/:id/flashcards/reset` | Đặt lại mọi thẻ về "chưa nhớ" |
 | GET, POST, DELETE | `/notes/:id/questions` | Lịch sử hỏi đáp (20 câu gần nhất) / hỏi AI `{question}` 3–500 ký tự, trả `{answer, found}` / xóa lịch sử |

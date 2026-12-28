@@ -194,6 +194,12 @@ export type FlashcardDeck = {
   cards: Flashcard[];
 };
 
+/** Mức tự đánh giá khi ôn thẻ: Quên, Khó, Được, Dễ. */
+export type Rating = "again" | "hard" | "good" | "easy";
+
+/** Số ngày tới lần ôn kế tiếp nếu chọn từng mức (0 = ôn lại ngay). */
+export type NextDays = Record<Rating, number>;
+
 export type Flashcard = {
   id: string;
   front: string;
@@ -203,9 +209,18 @@ export type Flashcard = {
   dueAt: string | null;
   /** Đã tới ngày ôn. */
   due: boolean;
+  nextDays: NextDays;
 };
 
-export type DueCard = { id: string; noteId: string; noteTitle: string; front: string; back: string; dueAt: string | null };
+export type DueCard = {
+  id: string;
+  noteId: string;
+  noteTitle: string;
+  front: string;
+  back: string;
+  dueAt: string | null;
+  nextDays: NextDays;
+};
 
 /** Một câu hỏi người học hỏi AI về ghi chú hoặc cả môn học. */
 export type AiQuestion = {

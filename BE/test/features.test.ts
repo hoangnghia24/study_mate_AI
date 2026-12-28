@@ -49,7 +49,7 @@ describe("Thẻ ghi nhớ AI", () => {
     const res = await an.post(`${V}/notes/${noteId}/flashcards`).send({});
     assert.equal(res.status, 201);
     assert.equal(res.body.data.cards.length, 10);
-    assert.deepEqual(Object.keys(res.body.data.cards[0]).sort(), ["back", "due", "dueAt", "front", "id", "known"]);
+    assert.deepEqual(Object.keys(res.body.data.cards[0]).sort(), ["back", "due", "dueAt", "front", "id", "known", "nextDays"]);
     assert.equal(res.body.data.cards[0].known, false);
     assert.equal((await an.post(`${V}/notes/${noteId}/flashcards`).send({ count: 4 })).status, 400);
     assert.equal((await an.post(`${V}/notes/${noteId}/flashcards`).send({ count: 21 })).status, 400);

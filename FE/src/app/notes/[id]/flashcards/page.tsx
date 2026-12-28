@@ -5,9 +5,10 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CardList } from "@/components/CardList";
 import { FlipCard } from "@/components/FlipCard";
-import { api, errorText, FlashcardDeck, Note } from "@/lib/api";
+import { RatingButtons } from "@/components/RatingButtons";
+import { api, errorText, FlashcardDeck, Note, Rating } from "@/lib/api";
 
-/** Ôn thẻ ghi nhớ: lật thẻ, tự đánh giá "đã nhớ" / "chưa nhớ", có thể chỉ ôn các thẻ chưa nhớ. */
+/** Ôn thẻ ghi nhớ: lật thẻ, tự đánh giá theo bốn mức, có thể chỉ ôn các thẻ chưa nhớ. */
 export default function FlashcardsPage() {
   const { id } = useParams<{ id: string }>();
   const [note, setNote] = useState<Note | null>(null);
@@ -56,11 +57,11 @@ export default function FlashcardsPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [order.length]);
 
-  async function mark(known: boolean) {
+  async function mark(rating: Rating) {
     if (!deck) return;
     const cardId = order[index];
     try {
-      const res = await api<FlashcardDeck>(`/notes/${id}/flashcards/cards/${cardId}`, { method: "PATCH", body: { known } });
+      const res = await api<FlashcardDeck>(`/notes/${id}/flashcards/cards/${cardId}`, { method: "PATCH", body: { rating } });
       setDeck(res.data);
       setIndex((i) => i + 1);
       setFlipped(false);
@@ -169,10 +170,7 @@ export default function FlashcardsPage() {
             onFlip={() => setFlipped((f) => !f)}
           />
 
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <button className="btn-outline text-danger" onClick={() => mark(false)}>✗ Chưa nhớ</button>
-            <button className="btn-primary" onClick={() => mark(true)}>✓ Đã nhớ</button>
-          </div>
+          <RatingButtons nextDays={card.nextDays} onRate={mark} />
           <div className="mt-3 flex justify-between text-sm">
             <button className="text-muted hover:text-ink disabled:opacity-40" disabled={index === 0} onClick={() => { setIndex(index - 1); setFlipped(false); }}>
               ← Thẻ trước
