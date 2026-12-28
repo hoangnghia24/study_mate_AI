@@ -59,7 +59,7 @@ function rulesFor(type: TextType, count: number) {
   }
   return (
     `Bạn tạo đúng ${count} câu hỏi trả lời ngắn từ ghi chú học tập. ${QUOTE_FIRST_RULE}rồi đặt câu hỏi mà câu đó trả lời được. Mỗi câu chỉ hỏi một ý (là gì, vì sao, để làm gì, khác nhau thế nào), ` +
-    "trả lời được trong 1-2 câu. answer là đáp án mẫu 1-2 câu, đủ ý, chỉ dùng nội dung ghi chú. " +
+    "question dưới 25 từ và chỉ có một dấu hỏi, trả lời được trong 1-2 câu. answer là đáp án mẫu 1-2 câu, đủ ý, chỉ dùng nội dung ghi chú. " +
     "Không hỏi câu mơ hồ có nhiều cách trả lời. "
   );
 }
@@ -140,10 +140,13 @@ export function parseQuestion(
   if (!isText(q.answer)) return null;
   if (type === "short") {
     if (!isText(q.question)) return null;
+    // Model nhỏ hay hỏi dồn nhiều ý. Chỉ giữ câu hỏi đầu và câu đầu của đáp án, nếu không người học trả lời đúng vẫn bị chấm thiếu.
+    const [first, ...rest] = q.question.trim().split(/(?<=\?)\s+/);
+    const answer = rest.length ? sentences(q.answer)[0] : q.answer.trim();
     return {
       ...base,
-      question: q.question.trim().slice(0, 1000),
-      acceptedAnswers: [q.answer.trim().slice(0, 1000)],
+      question: first.slice(0, 1000),
+      acceptedAnswers: [answer.slice(0, 1000)],
       quote: locateQuote(content, q.quote),
     };
   }

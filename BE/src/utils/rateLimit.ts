@@ -5,16 +5,20 @@ const WINDOW_MS = 60_000;
 const MAX_CALLS = 10;
 const calls = new Map<string, number[]>();
 
-/** Tính một lần gọi AI cho tài khoản (hoặc IP), quá 10 lần mỗi phút thì báo 429. */
-export function takeAiCall(req: Request) {
+/** Tính một lần gọi AI cho tài khoản (hoặc IP). Trả về false nếu đã đủ 10 lần trong phút này. */
+export function tryAiCall(req: Request): boolean {
   const key = req.user ? `user:${req.user._id}` : (req.ip ?? "unknown");
   const now = Date.now();
   const recent = (calls.get(key) ?? []).filter((time) => now - time < WINDOW_MS);
-  if (recent.length >= MAX_CALLS) {
-    throw new ApiError(429, "RATE_LIMITED", "Bạn gọi AI quá nhiều, hãy thử lại sau 1 phút.");
-  }
+  if (recent.length >= MAX_CALLS) return false;
   recent.push(now);
   calls.set(key, recent);
+  return true;
+}
+
+/** Như tryAiCall nhưng hết lượt thì báo 429. */
+export function takeAiCall(req: Request) {
+  if (!tryAiCall(req)) throw new ApiError(429, "RATE_LIMITED", "Bạn gọi AI quá nhiều, hãy thử lại sau 1 phút.");
 }
 
 /** Giới hạn endpoint AI (BE-11). */

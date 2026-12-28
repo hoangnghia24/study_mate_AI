@@ -32,7 +32,10 @@ export function cleanTopic(raw: unknown, focus: QuizFocus = {}): string {
   if (typeof raw !== "string") return "";
   const topic = raw.normalize("NFC").trim().replace(/\s+/g, " ").replace(/[.:;,]+$/, "").slice(0, TOPIC_MAX).trim();
   const known = [...(focus.topics ?? []), ...(focus.knownTopics ?? [])];
-  return known.find((t) => topicKey(t) === topicKey(topic)) ?? topic;
+  const same = known.find((t) => topicKey(t) === topicKey(topic));
+  if (same) return same;
+  // Model nhỏ đôi khi trả mã kiểu "pha-toi". Để trống, người học bấm "Để AI xếp chủ đề" sau.
+  return /^[a-z0-9]+([-_][a-z0-9]+)+$/.test(topic) ? "" : topic;
 }
 
 /** Phần prompt nói về chủ đề, dùng chung cho mọi dạng câu hỏi. */
@@ -45,7 +48,7 @@ export function topicRule(focus: QuizFocus = {}): string {
   }
   const known = focus.knownTopics?.length ? `Ưu tiên dùng lại các tên đã có nếu hợp: ${focus.knownTopics.map((t) => `"${t}"`).join(", ")}. ` : "";
   return (
-    "Đầu tiên liệt kê vào topics tên các phần kiến thức khác nhau trong ghi chú, mỗi tên 2 đến 6 từ, không dùng tên chung của cả bài. " +
+    "Đầu tiên liệt kê vào topics tên các phần kiến thức khác nhau trong ghi chú, mỗi tên 2 đến 6 từ, viết như tiêu đề trong vở (có khoảng trắng, đủ dấu), không dùng tên chung của cả bài. " +
     known +
     "topic của mỗi câu là một tên trong topics, đúng với nội dung câu đó. "
   );

@@ -3,8 +3,9 @@ import { isValidObjectId, type Types } from "mongoose";
 import { Exam } from "../models/Exam.js";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
-import { gradeAnswers, parseAnswer, storedCorrect } from "../quiz/grade.js";
+import { gradeAnswers, needsAi, parseAnswer, storedCorrect } from "../quiz/grade.js";
 import { ApiError, assertObjectId, notFound, validationError } from "../utils/http.js";
+import { tryAiCall } from "../utils/rateLimit.js";
 
 /** Thi thử có đếm giờ: trộn câu từ các quiz đã tạo của nhiều ghi chú, không gọi AI. */
 export const examsRouter = Router();
@@ -165,7 +166,9 @@ examsRouter.post("/:id/submit", async (req, res) => {
     const blank = value === undefined || value === null || (typeof value === "string" && !value.trim());
     return { question, answer: blank ? null : parseAnswer(question, { selectedKey: value, text: value }) };
   });
-  const graded = await gradeAnswers(items);
+  // Hết lượt gọi AI thì vẫn cho nộp, vì bắt chờ một phút có thể làm bài thi bị trễ giờ. Câu trả lời ngắn để người học tự chấm.
+  const useAi = !items.some(({ question, answer }) => needsAi(question, answer)) || tryAiCall(req);
+  const graded = await gradeAnswers(items, useAi);
   graded.forEach((result, i) => exam.questions[i].set(result));
   const saved = await Exam.findOneAndUpdate(
     // Hai tab nộp cùng lúc thì chỉ lần đầu được tính.

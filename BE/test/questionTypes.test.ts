@@ -100,6 +100,8 @@ describe("Kiểm tra câu hỏi AI tạo", () => {
   });
   test("trả lời ngắn cần câu hỏi và đáp án mẫu; không dò thấy câu trích thì quote = null", () => {
     assert.equal(parseQuestion("short", { question: "Vì sao?", answer: " " }, NOTE), null);
+    const many = parseQuestion("short", { question: "TCP là gì? Dùng ở đâu? Vì sao?", answer: "TCP là giao thức hướng kết nối. Nó dùng cho web." }, NOTE)!;
+    assert.deepEqual([many.question, many.acceptedAnswers], ["TCP là gì?", ["TCP là giao thức hướng kết nối."]]);
     assert.equal(parseQuestion("short", { quote: "Câu bịa không có trong ghi chú này.", question: "Vì sao?", answer: "Vì thế." }, NOTE)!.quote, null);
   });
   test("kết quả chấm và chủ đề sai định dạng thì loại", () => {
@@ -108,6 +110,7 @@ describe("Kiểm tra câu hỏi AI tạo", () => {
     assert.equal(validateGrade({ verdict: "chắc vậy", feedback: "" }), null);
     assert.equal(validateTopics({ topics: ["a"] }, 2), null);
     assert.equal(validateTopics({ topics: ["a", " "] }, 2), null);
+    assert.equal(cleanTopic("bat-tay-ba-buoc"), "");
     assert.equal(cleanTopic("  bắt TAY ba bước. ", { knownTopics: ["Bắt tay ba bước"] }), "Bắt tay ba bước");
   });
 });
@@ -255,6 +258,20 @@ describe("Quiz nhiều dạng câu", () => {
     const regrade = (id: string) => api.patch(`${V}/exams/${exam.id}/questions/${id}`).set(an.auth).send({ isCorrect: true });
     assert.equal((await regrade(second.id)).body.data.score, 2);
     assert.equal((await regrade(fourth.id)).body.error.code, "NOT_SELF_GRADED");
+  });
+
+  test("nộp bài thi tính vào giới hạn gọi AI; hết lượt vẫn nộp được, câu ngắn để tự chấm", async () => {
+    const noteId = await newNote("Thi nhiều lần");
+    await makeQuiz(noteId, { count: 2, types: ["short"] });
+    resetAiRateLimit();
+    const gradedBy: string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const exam = (await api.post(`${V}/exams`).set(an.auth).send({ noteIds: [noteId], count: 1, minutes: 5 })).body.data;
+      const res = await api.post(`${V}/exams/${exam.id}/submit`).set(an.auth).send({ answers: { [exam.questions[0].id]: "linh tinh" } });
+      assert.equal(res.status, 200);
+      gradedBy.push(res.body.data.questions[0].gradedBy);
+    }
+    assert.deepEqual(gradedBy, [...Array(10).fill("ai"), "none"]);
   });
 
   test("bài thi nộp trước khi có tính năng này vẫn hiện đúng kết quả", async () => {

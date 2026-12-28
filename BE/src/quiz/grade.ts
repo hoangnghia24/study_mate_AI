@@ -42,16 +42,17 @@ export const needsAi = (question: Question, answer: Answer | null) =>
   question.type === "short" && !!answer?.text && !matchesText(answer.text, question.acceptedAnswers ?? []);
 
 /**
- * Chấm cả bài; câu bỏ trống (null) tính sai. AI tắt hoặc quá giờ thì vẫn nộp được bài:
+ * Chấm cả bài; câu bỏ trống (null) tính sai. AI tắt, quá giờ hoặc không được dùng (useAi = false) thì vẫn nộp được bài:
  * câu chưa chấm có gradedBy = "none" để người học tự so với đáp án mẫu.
  */
-export async function gradeAnswers(items: { question: Question; answer: Answer | null }[]): Promise<GradedAnswer[]> {
+export async function gradeAnswers(items: { question: Question; answer: Answer | null }[], useAi = true): Promise<GradedAnswer[]> {
   const results = items.map(({ question, answer }): GradedAnswer => {
     if (!answer) return { isCorrect: false };
     if (!isTextType(question.type)) return { ...answer, isCorrect: answer.selectedKey === question.correctKey };
     return { ...answer, isCorrect: matchesText(answer.text!, question.acceptedAnswers ?? []), gradedBy: needsAi(question, answer) ? "none" : "auto" };
   });
 
+  if (!useAi) return results;
   const waiting = items.flatMap(({ question, answer }, i) => (needsAi(question, answer) ? [i] : []));
   const deadline = Date.now() + GRADE_BUDGET_MS;
   for (const i of waiting) {
