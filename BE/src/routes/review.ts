@@ -7,7 +7,7 @@ import { gradeAnswers, needsAi, parseAnswer, storedCorrect } from "../quiz/grade
 import { isTextType } from "../quiz/answerFields.js";
 import { notFound } from "../utils/http.js";
 import { takeAiCall } from "../utils/rateLimit.js";
-import { isDue } from "../utils/schedule.js";
+import { isDue, previewDays } from "../utils/schedule.js";
 
 /** Ôn câu sai: gom các câu trả lời sai ở mọi quiz của người học để luyện lại. */
 export const reviewRouter = Router();
@@ -85,6 +85,7 @@ export async function findDueCards(owner: Types.ObjectId) {
         front: c.front,
         back: c.back,
         dueAt: c.dueAt ?? null,
+        nextDays: previewDays(c, now),
       }));
     })
     // Thẻ quá hạn lâu nhất trước, thẻ mới sau cùng.

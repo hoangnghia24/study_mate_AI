@@ -1,5 +1,6 @@
 import cors from "cors";
 import express from "express";
+import helmet from "helmet";
 import mongoose from "mongoose";
 import multer from "multer";
 import { AiError } from "./ai/index.js";
@@ -24,6 +25,7 @@ export const app = express();
 // Tunnel HTTPS chạy cùng máy nên chỉ tin X-Forwarded-For từ localhost, để req.ip là địa chỉ thật của người dùng.
 app.set("trust proxy", "loopback");
 
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(cors({ origin: config.frontendOrigins }));
 app.use(express.json({ limit: "1mb" }));
 
