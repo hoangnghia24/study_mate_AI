@@ -15,6 +15,7 @@ type TextType = Exclude<QuestionType, "choice">;
 
 export const BLANK = "_____";
 const FILL_MAX = 60;
+const FILL_MAX_WORDS = 6;
 
 const FIELDS: Record<TextType, Record<string, object>> = {
   truefalse: { fact: { type: "string" }, wrongVersion: { type: "string" } },
@@ -155,6 +156,8 @@ export function parseQuestion(
   if (!isText(q.sentence)) return null;
   const answer = q.answer.normalize("NFC").trim().replace(/[.,;:]+$/, "");
   if (!normalizeAnswer(answer) || answer.length > FILL_MAX) return null;
+  // Đáp án là cả một vế câu thì người học khó gõ đúng từng chữ.
+  if (normalizeAnswer(answer).split(" ").length > FILL_MAX_WORDS) return null;
   const pattern = answer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const blank = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu");
   // AI chép cả đoạn thì chỉ lấy câu có đáp án.

@@ -72,6 +72,9 @@ describe("Kiểm tra câu hỏi AI tạo", () => {
     bad(NOTE.replace("TCP", "UDP"), "hướng kết nối"); // câu bịa
     bad("TCP.", "TCP");
     const math = "Định luật hai Newton viết là $F = ma$ với vật khối lượng m.";
+    const long = "Cầu là lượng hàng hóa người mua muốn và có khả năng mua ở mỗi mức giá.";
+    assert.equal(parseQuestion("fill", { sentence: long, answer: "lượng hàng hóa người mua muốn và có khả năng mua" }, long), null);
+    assert.ok(parseQuestion("fill", { sentence: long, answer: "lượng hàng hóa" }, long));
     for (const answer of ["$F = ma$", "ma"]) assert.equal(parseQuestion("fill", { sentence: math, answer }, math), null);
   });
   test("đúng/sai: đáp án luôn khớp với bản được hỏi", () => {
