@@ -15,6 +15,7 @@ export type SearchResult = { title: string; url: string; matches: boolean };
 
 const TIMEOUT_MS = 20_000;
 const RESULTS = 5;
+const MAX_WAIT_SECONDS = 60;
 
 /** Tên dịch vụ đang dùng, hoặc null nếu tắt (WEB_SEARCH=off). */
 export function searchProvider(): "Tavily" | "SearXNG" | "Wikipedia" | null {
@@ -41,7 +42,14 @@ async function searchWikipedia(query: string, language: SearchLanguage): Promise
       prop: "info|pageprops", inprop: "url", ppprop: "disambiguation",
     }),
   );
-  const { status, body } = await safeFetch(url, { headers: { Accept: "application/json" } });
+  const send = () => safeFetch(url, { headers: { Accept: "application/json" } });
+  let { status, headers, body } = await send();
+  // Wikipedia báo gọi quá nhanh và cho biết cần chờ bao lâu: việc này chạy nền nên chờ được một lần.
+  const wait = Number(headers["retry-after"]);
+  if (status === 429 && wait >= 0 && wait <= MAX_WAIT_SECONDS) {
+    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    ({ status, body } = await send());
+  }
   if (status !== 200) throw new Error(`Wikipedia HTTP ${status}`);
   const pages = (JSON.parse(body.toString("utf8")) as { query?: { pages?: WikiPage[] } }).query?.pages ?? [];
   return pages

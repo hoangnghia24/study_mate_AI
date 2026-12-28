@@ -295,6 +295,16 @@ describe("Tìm hiểu thêm trên mạng", () => {
     }
   });
 
+  test("Wikipedia báo gọi quá nhanh: chờ theo Retry-After rồi thử lại một lần", async () => {
+    const send = network.send;
+    let calls = 0;
+    network.send = async (url, request) => (++calls === 1 ? { status: 429, headers: { "retry-after": "0" }, body: Buffer.from("") } : send(url, request));
+    assert.equal((await searchWeb("giao thức", "vi")).length, 2);
+    assert.equal(calls, 2);
+    network.send = async () => ({ status: 429, headers: { "retry-after": "3600" }, body: Buffer.from("") });
+    await assert.rejects(searchWeb("giao thức", "vi"), /429/);
+  });
+
   test("tên trang khớp từ khóa, đoạn trích giữ mở đầu và đoạn liên quan", () => {
     assert.ok(titleMatches("Quang hợp", "quang hợp"));
     assert.ok(titleMatches("TCP congestion control", "Congestion control in TCP"));
