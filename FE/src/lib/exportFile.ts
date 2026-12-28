@@ -2,10 +2,9 @@
 import DOMPurify from "dompurify";
 import type { ParagraphChild } from "docx";
 import type { FullQuestion } from "./api";
-import { toHtml } from "./noteHtml";
-
-const escapeHtml = (text: string) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+import { drawMathIn, latexOf, markMath, MATH_SELECTOR } from "./math";
+import { wordMath } from "./mathWord";
+import { escapeHtml, toHtml } from "./noteHtml";
 
 export const noteHtml = (title: string, content: string) => `<h1>${escapeHtml(title)}</h1>${toHtml(content)}`;
 
@@ -23,7 +22,12 @@ export function quizHtml(title: string, questions: FullQuestion[], withAnswers: 
   return `<h1>${escapeHtml(title)}</h1>${list.join("")}${withAnswers ? `<h2>Đáp án</h2>${answers.join("")}` : ""}`;
 }
 
-const cleanHtml = (html: string) => DOMPurify.sanitize(html, { ADD_ATTR: ["target"] });
+/** Nội dung đã lọc, công thức (kể cả $...$ trong câu hỏi quiz) thành phần tử riêng. */
+function cleanBody(html: string) {
+  const { body } = new DOMParser().parseFromString(DOMPurify.sanitize(html, { ADD_ATTR: ["target"] }), "text/html");
+  markMath(body);
+  return body;
+}
 
 const fileName = (title: string) => title.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "StudyMate";
 
@@ -31,19 +35,23 @@ const fileName = (title: string) => title.replace(/[\\/:*?"<>|]/g, " ").replace(
 
 /** Mở hộp thoại in với riêng nội dung này; người dùng chọn "Lưu dưới dạng PDF". */
 export async function exportPdf(title: string, html: string) {
+  const body = cleanBody(html);
+  drawMathIn(body);
   const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style')).map((el) => el.outerHTML).join("");
   const frame = document.createElement("iframe");
   frame.title = "Bản in";
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   frame.srcdoc =
     `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escapeHtml(fileName(title))}</title>${styles}` +
-    "<style>@page{margin:18mm}body{background:#fff}h1,h2,h3{break-after:avoid}img,tr{break-inside:avoid}</style></head>" +
-    `<body class="note-body">${cleanHtml(html)}</body></html>`;
+    "<style>@page{margin:18mm}body{background:#fff}h1,h2,h3{break-after:avoid}img,tr,.katex-display{break-inside:avoid}</style></head>" +
+    `<body class="note-body">${body.innerHTML}</body></html>`;
   // Chờ cả kiểu chữ và hình ảnh tải xong rồi mới in.
   await new Promise<void>((resolve) => {
     frame.onload = () => resolve();
     document.body.appendChild(frame);
   });
+  // Phông công thức chỉ bắt đầu tải khi trang dựng xong.
+  await frame.contentDocument!.fonts.ready;
   // Tên file PDF gợi ý lấy theo tiêu đề trang.
   const pageTitle = document.title;
   document.title = fileName(title);
@@ -87,7 +95,7 @@ async function loadImage(img: HTMLImageElement) {
 
 export async function exportWord(title: string, html: string) {
   const docx = await import("docx");
-  const root = new DOMParser().parseFromString(cleanHtml(html), "text/html").body;
+  const root = cleanBody(html);
   const headings: Record<string, (typeof docx.HeadingLevel)[keyof typeof docx.HeadingLevel]> = {
     H1: docx.HeadingLevel.HEADING_1,
     H2: docx.HeadingLevel.HEADING_2,
@@ -98,6 +106,13 @@ export async function exportWord(title: string, html: string) {
   type Block = InstanceType<typeof docx.Paragraph> | InstanceType<typeof docx.Table>;
   type ParagraphOptions = Exclude<ConstructorParameters<typeof docx.Paragraph>[0], string>;
   let orderedLists = 0;
+
+  /** Công thức sửa được trong Word. */
+  function formula(el: HTMLElement) {
+    const xml = wordMath(latexOf(el), el.dataset.math === "block");
+    // docx không khai báo kiểu cho XML nhập sẵn, nhưng ghi ra đúng như một phần của đoạn văn.
+    return xml ? (docx.ImportedXmlComponent.fromXmlString(xml) as unknown as ParagraphChild) : new docx.TextRun({ text: el.textContent ?? "" });
+  }
 
   /** Chữ, liên kết, ảnh trong một đoạn văn. */
   async function inline(node: Node, style: Style): Promise<ParagraphChild[]> {
@@ -113,6 +128,7 @@ export async function exportWord(title: string, html: string) {
         ? new docx.ImageRun({ type: "png", data: image.data, transformation: { width: image.width, height: image.height } })
         : new docx.TextRun({ text: "[Hình ảnh]", italics: true })];
     }
+    if (node.matches(MATH_SELECTOR)) return [formula(node as HTMLElement)];
     const css = (node as HTMLElement).style;
     const next: Style = { ...style };
     if (/^(STRONG|B|TH)$/.test(node.tagName)) next.bold = true;
@@ -171,6 +187,7 @@ export async function exportWord(title: string, html: string) {
         (line) => new docx.Paragraph({ ...options, children: [new docx.TextRun({ text: line, font: "Consolas" })] }),
       );
     }
+    if (el.matches(MATH_SELECTOR)) return [new docx.Paragraph({ ...options, spacing: { before: 60, after: 120, line: 240, lineRule: docx.LineRuleType.AUTO }, children: [formula(el as HTMLElement)] })];
     const align = (el as HTMLElement).style.textAlign;
     const alignment = ({ center: "center", right: "right", justify: "both" } as const)[align as "center" | "right" | "justify"];
     return [new docx.Paragraph({
@@ -221,7 +238,7 @@ export async function exportWord(title: string, html: string) {
     title,
     styles: {
       default: {
-        document: { run: { font: "Arial", size: 22 }, paragraph: { spacing: { after: 100, line: 300 } } },
+        document: { run: { font: "Arial", size: 22 }, paragraph: { spacing: { after: 100, line: 300, lineRule: docx.LineRuleType.AUTO } } },
         heading1: heading(36, "1D2B26"),
         heading2: heading(28, "2E5E52"),
         heading3: heading(24, "1D2B26"),

@@ -63,7 +63,13 @@ function findExact(content: string, target: string) {
     const end = ends[at + target.length - 1];
     // Phải trọn từ: "cổng 44" không được khớp với "cổng 443".
     if (isWordChar(content[start - 1]) || isWordChar(content[end])) continue;
-    return content.slice(start, end) + (/^[.!?…)"”]+/.exec(content.slice(end))?.[0] ?? "");
+    // Công thức toán nằm ở đầu hoặc cuối câu trích: lấy cả dấu $ để trang web vẽ được.
+    const open = /\$+[^\p{L}\p{N}\s$]*$/u.exec(content.slice(Math.max(0, start - 20), start))?.[0] ?? "";
+    let text = open + content.slice(start, end);
+    const rest = content.slice(end);
+    const close = text.split("$").length % 2 ? "" : (/^[^\p{L}\p{N}$]*\$+/u.exec(rest)?.[0] ?? "");
+    text += close;
+    return text + (/^[.!?…)"”]+/.exec(rest.slice(close.length))?.[0] ?? "");
   }
   return null;
 }

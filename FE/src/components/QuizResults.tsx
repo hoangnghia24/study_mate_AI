@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, errorText, QuestionResult } from "@/lib/api";
+import { MathText } from "./MathText";
 import { QuestionQuote } from "./SourceQuote";
 import { useToast } from "./ToastProvider";
 
@@ -69,7 +70,7 @@ export function QuizResults({ score, total, results, quizId, noteId, flagged = [
               )}
               {r.noteTitle && <span className="min-w-0 truncate text-xs text-muted">📝 {r.noteTitle}</span>}
             </div>
-            <p className="mt-2 text-sm font-semibold wrap-anywhere">{r.question}</p>
+            <p className="mt-2 text-sm font-semibold wrap-anywhere"><MathText text={r.question} /></p>
             <ul className="mt-2 space-y-1 text-xs">
               {r.options.map((o) => {
                 const correct = o.key === r.correctKey;
@@ -79,13 +80,13 @@ export function QuizResults({ score, total, results, quizId, noteId, flagged = [
                     key={o.key}
                     className={`rounded px-2 py-1 wrap-anywhere ${correct ? "bg-primary-soft font-medium" : picked ? "bg-red-50" : "text-muted"}`}
                   >
-                    {correct ? "✓ " : picked ? "✗ " : ""}{o.key}. {o.text}
+                    {correct ? "✓ " : picked ? "✗ " : ""}{o.key}. <MathText text={o.text} />
                     {picked && <span className="text-muted"> (bạn chọn)</span>}
                   </li>
                 );
               })}
             </ul>
-            {r.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere">{r.explanation}</p>}
+            {r.explanation && <p className="mt-2 text-xs text-muted wrap-anywhere"><MathText text={r.explanation} /></p>}
             <QuestionQuote quote={r.quote} noteId={r.noteId ?? noteId} />
             {r.edited && <p className="mt-2 text-xs text-warning">Câu này đã được sửa sau lần làm, đáp án có thể khác lúc bạn làm.</p>}
           </div>

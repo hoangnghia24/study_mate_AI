@@ -39,6 +39,12 @@ function markLine(root: Element, line: string) {
     else ranges.set(node, { start, end });
   }
   for (const [node, { start, end }] of ranges) {
+    // Công thức toán sẽ được KaTeX vẽ lại toàn bộ nên tô cả công thức.
+    const math = node.parentElement?.closest("[data-math]");
+    if (math) {
+      math.classList.add("quote-hit");
+      continue;
+    }
     const part = node.splitText(start);
     part.splitText(end - start);
     const mark = root.ownerDocument.createElement("mark");
@@ -49,7 +55,7 @@ function markLine(root: Element, line: string) {
   return true;
 }
 
-/** Bọc câu trích trong <mark class="quote-hit">. Trả về false nếu ghi chú không còn câu đó. */
+/** Đánh dấu câu trích bằng class "quote-hit". Trả về false nếu ghi chú không còn câu đó. */
 export function markQuote(root: Element, quote: string) {
   return quote.split("\n").map((line) => markLine(root, line)).some(Boolean);
 }
