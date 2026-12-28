@@ -22,7 +22,7 @@ function as(token: string) {
   };
 }
 
-async function register(name: string, email: string, password = "123456") {
+async function register(name: string, email: string, password = "meo-an-ca-7") {
   const res = await api.post(`${V}/auth/register`).send({ name, email, password });
   assert.equal(res.status, 201, JSON.stringify(res.body));
   return res.body.data as { token: string; user: { id: string; role: string } };
@@ -384,7 +384,7 @@ describe("Đăng ký, đăng nhập và phân quyền", () => {
   });
 
   test("gửi role admin khi đăng ký cũng không thành admin", async () => {
-    const res = await api.post(`${V}/auth/register`).send({ name: "Gian", email: "gian@test.vn", password: "123456", role: "admin" });
+    const res = await api.post(`${V}/auth/register`).send({ name: "Gian", email: "gian@test.vn", password: "meo-an-ca-7", role: "admin" });
     assert.equal(res.body.data.user.role, "user");
   });
 
@@ -392,13 +392,13 @@ describe("Đăng ký, đăng nhập và phân quyền", () => {
     const bad = await api.post(`${V}/auth/register`).send({ name: "", email: "abc", password: "1" });
     assert.equal(bad.status, 400);
     assert.ok(bad.body.error.details.name && bad.body.error.details.email && bad.body.error.details.password);
-    const dup = await api.post(`${V}/auth/register`).send({ name: "An 2", email: "AN@test.vn", password: "123456" });
+    const dup = await api.post(`${V}/auth/register`).send({ name: "An 2", email: "AN@test.vn", password: "meo-an-ca-7" });
     assert.equal(dup.status, 400);
     assert.ok(dup.body.error.details.email);
   });
 
   test("đăng nhập đúng trả token, sai mật khẩu trả 401", async () => {
-    const ok = await api.post(`${V}/auth/login`).send({ email: "an@test.vn", password: "123456" });
+    const ok = await api.post(`${V}/auth/login`).send({ email: "an@test.vn", password: "meo-an-ca-7" });
     assert.equal(ok.status, 200);
     assert.ok(ok.body.data.token);
     assert.equal((await as(ok.body.data.token).get(`${V}/auth/me`)).body.data.email, "an@test.vn");
@@ -587,7 +587,7 @@ describe("Admin: thống kê và quản lý tài khoản", () => {
 
     await admin.patch(`${V}/admin/users/${target.user.id}`).send({ locked: true });
     assert.equal((await cuong.get(`${V}/notes`)).body.error.code, "ACCOUNT_LOCKED");
-    const login = await api.post(`${V}/auth/login`).send({ email: "cuong@test.vn", password: "123456" });
+    const login = await api.post(`${V}/auth/login`).send({ email: "cuong@test.vn", password: "meo-an-ca-7" });
     assert.equal(login.status, 403);
     await admin.patch(`${V}/admin/users/${target.user.id}`).send({ locked: false });
     assert.equal((await cuong.get(`${V}/notes`)).status, 200);

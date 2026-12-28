@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { fileURLToPath } from "node:url";
+import { getJwtSecret } from "./utils/jwtSecret.js";
 
 function getPort(value: string | undefined): number {
   const port = Number(value ?? 4000);
@@ -32,11 +34,6 @@ function getPositiveInt(name: string, fallback: number): number {
   return value;
 }
 
-const jwtSecret = process.env.JWT_SECRET ?? "";
-if (!jwtSecret && process.env.NODE_ENV === "production") {
-  throw new Error("JWT_SECRET is required in production");
-}
-
 export const config = {
   port: getPort(process.env.PORT),
   mongoUri:
@@ -46,15 +43,15 @@ export const config = {
   ollamaModel: process.env.OLLAMA_MODEL ?? "qwen2.5:3b",
   // Model tạo vector ngữ nghĩa cho "Hỏi AI theo môn".
   ollamaEmbedModel: process.env.OLLAMA_EMBED_MODEL ?? "qwen3-embedding:0.6b",
-  // Khóa ký token đăng nhập (JWT). Máy dev không đặt thì dùng khóa mặc định.
-  jwtSecret: jwtSecret || "study-mate-dev-secret",
+  // Khóa ký token đăng nhập. Chưa đặt JWT_SECRET thì tự tạo và lưu ở BE/.jwt-secret.
+  jwtSecret: getJwtSecret(process.env, fileURLToPath(new URL("../.jwt-secret", import.meta.url))),
   // PDF nặng: dung lượng tối đa (MB) và số phần tối đa AI đọc (mỗi phần ~12.000 ký tự, ~1 lần gọi AI).
   // 40 phần ≈ 480.000 ký tự: đủ đọc hết PDF ~100–200 trang; sách dài hơn thì đọc 40 đoạn rải đều.
   pdfMaxMb: getPositiveInt("PDF_MAX_MB", 50),
   pdfMaxParts: getPositiveInt("PDF_MAX_PARTS", 40),
   // PDF ảnh scan: số trang tối đa nhờ AI đọc chữ trong ảnh (mỗi trang một lần gọi AI).
   ocrMaxPages: getPositiveInt("OCR_MAX_PAGES", 30),
-  // Gửi email đặt lại mật khẩu (tùy chọn), dạng smtps://user:pass@smtp.example.com:465.
+  // Gửi email đặt lại mật khẩu và mã xác minh khi đăng ký (tùy chọn), dạng smtps://user:pass@smtp.example.com:465.
   smtpUrl: process.env.SMTP_URL ?? "",
   mailFrom: process.env.MAIL_FROM ?? "StudyMate AI <no-reply@studymate.local>",
 };

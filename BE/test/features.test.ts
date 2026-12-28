@@ -25,7 +25,7 @@ function as(token: string) {
 }
 
 async function register(name: string, email: string) {
-  const res = await api.post(`${V}/auth/register`).send({ name, email, password: "123456" });
+  const res = await api.post(`${V}/auth/register`).send({ name, email, password: "meo-an-ca-7" });
   assert.equal(res.status, 201);
   return as(res.body.data.token);
 }

@@ -31,7 +31,7 @@ beforeEach(() => {
 
 const LONG =
   "Mô hình TCP/IP gồm bốn tầng: ứng dụng, giao vận, internet và truy cập mạng. Mạng máy tính dùng giao thức để truyền dữ liệu.";
-const reg = await api.post(`${V}/auth/register`).send({ name: "Hà", email: "ha@fix.vn", password: "123456" });
+const reg = await api.post(`${V}/auth/register`).send({ name: "Hà", email: "ha@fix.vn", password: "meo-an-ca-7" });
 const auth = { Authorization: `Bearer ${reg.body.data.token}` };
 const newSubject = async (name: string) => (await api.post(`${V}/subjects`).set(auth).send({ name })).body.data.id as string;
 const subjectId = await newSubject("Mạng");
@@ -100,16 +100,16 @@ describe("BUG-06: giới hạn đăng nhập sai", () => {
     const statuses = (await Promise.all(Array.from({ length: 12 }, () => login("ha@fix.vn", "sai")))).map((r) => r.status);
     assert.equal(statuses.filter((s) => s === 401).length, 5);
     assert.equal(statuses.filter((s) => s === 429).length, 7);
-    const blocked = await login("HA@fix.vn ", "123456");
+    const blocked = await login("HA@fix.vn ", "meo-an-ca-7");
     assert.equal(blocked.body.error.code, "TOO_MANY_LOGINS");
     assert.match(blocked.body.error.message, /sau 15 phút/);
-    assert.equal((await login("ha@fix.vn", "123456", "203.0.113.2")).status, 200);
+    assert.equal((await login("ha@fix.vn", "meo-an-ca-7", "203.0.113.2")).status, 200);
   });
 
   test("đăng nhập đúng thì đếm lại từ đầu", async () => {
     for (let round = 0; round < 3; round++) {
       for (let i = 0; i < 4; i++) assert.equal((await login("ha@fix.vn", "sai")).status, 401);
-      assert.equal((await login("ha@fix.vn", "123456")).status, 200);
+      assert.equal((await login("ha@fix.vn", "meo-an-ca-7")).status, 200);
     }
   });
 
@@ -133,7 +133,7 @@ describe("BUG-07: hai tab cùng sửa một ghi chú", () => {
   });
 
   test("tóm tắt và chia sẻ không bị tính là sửa ghi chú", async () => {
-    await api.post(`${V}/auth/register`).send({ name: "Bạn", email: "ban@fix.vn", password: "123456" });
+    await api.post(`${V}/auth/register`).send({ name: "Bạn", email: "ban@fix.vn", password: "meo-an-ca-7" });
     const note = await newNote("Chia sẻ");
     assert.equal((await api.post(`${V}/notes/${note.id}/summary`).set(auth)).status, 200);
     assert.equal((await api.post(`${V}/notes/${note.id}/share`).set(auth).send({ email: "ban@fix.vn" })).status, 200);
@@ -219,9 +219,9 @@ describe("BUG-11: xóa hẳn ghi chú thì xóa luôn ảnh không còn dùng", 
   });
 
   test("admin xóa tài khoản thì ảnh của người đó cũng bị xóa", async () => {
-    await User.create({ name: "QT", email: "qt@fix.vn", passwordHash: await hashPassword("123456"), role: "admin" });
-    const admin = { Authorization: `Bearer ${(await api.post(`${V}/auth/login`).send({ email: "qt@fix.vn", password: "123456" })).body.data.token}` };
-    const other = (await api.post(`${V}/auth/register`).send({ name: "Tạm", email: "tam@fix.vn", password: "123456" })).body.data;
+    await User.create({ name: "QT", email: "qt@fix.vn", passwordHash: await hashPassword("meo-an-ca-7"), role: "admin" });
+    const admin = { Authorization: `Bearer ${(await api.post(`${V}/auth/login`).send({ email: "qt@fix.vn", password: "meo-an-ca-7" })).body.data.token}` };
+    const other = (await api.post(`${V}/auth/register`).send({ name: "Tạm", email: "tam@fix.vn", password: "meo-an-ca-7" })).body.data;
     const headers = { Authorization: `Bearer ${other.token}` };
     const subject = (await api.post(`${V}/subjects`).set(headers).send({ name: "S" })).body.data.id;
     const url = await upload(headers);

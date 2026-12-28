@@ -30,7 +30,7 @@ export default function AdminUsersPage() {
     return () => clearTimeout(timer);
   }, [search, load]);
 
-  async function update(u: AdminUser, body: { locked?: boolean; role?: string }, done: string) {
+  async function update(u: AdminUser, body: { locked?: boolean; role?: string; twoFactor?: false }, done: string) {
     try {
       await api(`/admin/users/${u.id}`, { method: "PATCH", body });
       toast(done);
@@ -38,6 +38,11 @@ export default function AdminUsersPage() {
     } catch (e) {
       toast(errorText(e), "error");
     }
+  }
+
+  function disableTwoFactor(u: AdminUser) {
+    if (!confirm(`Tắt xác thực hai bước của ${u.email}? Chỉ làm khi chắc chắn đúng người đó mất điện thoại và mã khôi phục.`)) return;
+    update(u, { twoFactor: false }, "Đã tắt xác thực hai bước.");
   }
 
   async function createResetLink(u: AdminUser) {
@@ -117,6 +122,7 @@ export default function AdminUsersPage() {
                       <span className={`badge ${u.locked ? "bg-red-50 text-danger" : "bg-canvas text-success"}`}>
                         {u.locked ? "🔒 Đã khóa" : "● Hoạt động"}
                       </span>
+                      {u.twoFactor && <p className="mt-1 text-xs text-muted">Hai bước: bật</p>}
                     </td>
                     <td className="p-3 text-right">{u.notes}</td>
                     <td className="p-3 text-xs text-muted">
@@ -140,6 +146,7 @@ export default function AdminUsersPage() {
                             {u.role === "admin" ? "Bỏ quyền quản trị" : "Cấp quyền quản trị"}
                           </button>
                           <button className="btn-outline px-2.5 py-1 text-xs" onClick={() => createResetLink(u)}>Link đặt lại mật khẩu</button>
+                          {u.twoFactor && <button className="btn-outline px-2.5 py-1 text-xs" onClick={() => disableTwoFactor(u)}>Tắt hai bước</button>}
                           <button className="btn-outline px-2.5 py-1 text-xs text-danger" onClick={() => remove(u)}>
                             Xóa
                           </button>
