@@ -7,7 +7,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { QuestionRunner } from "@/components/QuestionRunner";
 import { QuizResults } from "@/components/QuizResults";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
-import { api, errorText, Quiz, SubmitResult } from "@/lib/api";
+import { api, errorText, isTextType, Quiz, SubmitResult } from "@/lib/api";
 
 export default function QuizPage() {
   const { id } = useParams<{ id: string }>();
@@ -33,15 +33,15 @@ export default function QuizPage() {
 
   async function submit() {
     if (!quiz) return;
-    const missing = quiz.questions.filter((q) => !answers[q.id]).length;
+    const missing = quiz.questions.filter((q) => !answers[q.id]?.trim()).length;
     if (missing > 0) {
-      setError(`Bạn còn ${missing} câu chưa chọn đáp án.`);
+      setError(`Bạn còn ${missing} câu chưa trả lời.`);
       return;
     }
     setSubmitting(true);
     setError("");
     try {
-      const body = { answers: quiz.questions.map((q) => ({ questionId: q.id, selectedKey: answers[q.id] })) };
+      const body = { answers: quiz.questions.map((q) => ({ questionId: q.id, [isTextType(q.type) ? "text" : "selectedKey"]: answers[q.id] })) };
       const res = await api<SubmitResult>(`/quizzes/${id}/submit`, { method: "POST", body });
       setResult(res.data);
     } catch (e) {
@@ -81,6 +81,7 @@ export default function QuizPage() {
           total={result.total}
           results={result.results}
           quizId={id}
+          regradePath={(questionId) => `/quizzes/${id}/attempts/${result.attemptIndex}/answers/${questionId}`}
           flagged={quiz.questions.filter((q) => q.flagged).map((q) => q.id)}
         />
       </div>
@@ -93,7 +94,8 @@ export default function QuizPage() {
       <div className="mb-6 mt-3 flex items-start justify-between">
         <div>
           <h1 className="text-3xl font-bold">Luyện tập</h1>
-          <p className="mt-1 text-sm text-muted">Quiz {quiz.questions.length} câu · Chọn một đáp án cho mỗi câu</p>
+          <p className="mt-1 text-sm text-muted">Quiz {quiz.questions.length} câu · Trả lời hết các câu rồi nộp bài</p>
+          {quiz.focusTopics.length > 0 && <p className="mt-1 text-sm wrap-anywhere">🎯 Luyện phần yếu: <b>{quiz.focusTopics.join(", ")}</b></p>}
         </div>
         <span className="badge bg-violet-soft text-violet">Quiz do AI tạo</span>
       </div>
@@ -109,13 +111,13 @@ export default function QuizPage() {
         current={current}
         onMove={setCurrent}
         onAnswer={(questionId, key) => {
-          setAnswers({ ...answers, [questionId]: key });
+          setAnswers((old) => ({ ...old, [questionId]: key }));
           setError("");
         }}
       >
           {error && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-warning">{error}</p>}
           <button onClick={submit} disabled={submitting} className="btn-primary w-full">
-            {submitting ? "Đang chấm..." : "✓ Nộp bài"}
+            {submitting ? (quiz.questions.some((q) => q.type === "short") ? "AI đang chấm..." : "Đang chấm...") : "✓ Nộp bài"}
           </button>
           <p className="mt-3 text-[11px] text-muted">Kết quả và giải thích chỉ xuất hiện sau khi nộp bài.</p>
       </QuestionRunner>

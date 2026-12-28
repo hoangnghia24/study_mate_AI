@@ -52,35 +52,66 @@ export type Note = {
 
 export type QuizOption = { key: string; text: string };
 
+export const QUESTION_TYPES = ["choice", "truefalse", "fill", "short"] as const;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+export const TYPE_NAME: Record<QuestionType, string> = {
+  choice: "Trắc nghiệm",
+  truefalse: "Đúng/sai",
+  fill: "Điền từ",
+  short: "Trả lời ngắn",
+};
+/** Câu gõ chữ thay vì chọn đáp án. */
+export const isTextType = (type: QuestionType) => type === "fill" || type === "short";
+/** Số ký tự tối đa của câu trả lời gõ chữ (giống backend). */
+export const ANSWER_MAX = 1000;
+
 export type Quiz = {
   id: string;
   noteId: string;
   model: string;
   createdAt: string;
-  questions: { id: string; question: string; options: QuizOption[]; flagged: boolean }[];
+  /** Các chủ đề đã chọn nếu đây là quiz theo phần yếu. */
+  focusTopics: string[];
+  questions: { id: string; type: QuestionType; question: string; options: QuizOption[]; flagged: boolean }[];
   attempts: { score: number; total: number; submittedAt: string }[];
 };
 
 /** Câu hỏi kèm đáp án (trang sửa quiz, xuất file). */
 export type FullQuestion = {
   id: string;
+  type: QuestionType;
+  topic: string;
   question: string;
   options: QuizOption[];
-  correctKey: string;
+  /** null ở câu gõ chữ. */
+  correctKey: string | null;
+  /** Câu gõ chữ: đáp án mẫu đứng đầu, sau đó là các cách viết khác được chấp nhận. */
+  acceptedAnswers: string[];
   explanation: string;
   /** Câu trong ghi chú chứa đáp án. null: AI không trích được câu có thật; không có: câu tạo trước tính năng này. */
   quote?: string | null;
   flagged: boolean;
 };
 
+/** auto: máy so chữ; ai: AI chấm; self: người học tự chấm lại; none: AI chưa chấm được, tạm tính sai; null: câu chọn đáp án. */
+export type GradedBy = "auto" | "ai" | "self" | "none" | null;
+
 /** Kết quả một câu: dùng cho quiz vừa nộp, xem lại lần làm cũ và bài thi thử. */
 export type QuestionResult = {
   questionId: string;
+  type: QuestionType;
+  topic?: string;
   question: string;
   options: QuizOption[];
-  /** null: bỏ trống (chỉ có ở bài thi thử). */
+  /** null: bỏ trống (chỉ có ở bài thi thử), hoặc câu gõ chữ. */
   selectedKey: string | null;
-  correctKey: string;
+  correctKey: string | null;
+  /** Chữ người học đã gõ. */
+  text: string | null;
+  acceptedAnswers: string[];
+  gradedBy: GradedBy;
+  /** Nhận xét của AI ở câu trả lời ngắn. */
+  feedback: string;
   isCorrect: boolean;
   explanation: string;
   /** Câu trong ghi chú chứa đáp án. null: AI không trích được câu có thật; không có: câu tạo trước tính năng này. */
@@ -94,6 +125,8 @@ export type QuestionResult = {
 
 export type SubmitResult = {
   quizId: string;
+  /** Vị trí của lần làm này trong lịch sử (đếm từ 0). */
+  attemptIndex: number;
   score: number;
   total: number;
   submittedAt: string;
@@ -120,8 +153,8 @@ export type ExamSummary = {
 
 /** Bài thi: chỉ có đáp án sau khi nộp. */
 export type Exam = Omit<ExamSummary, "notes"> & {
-  questions: ({ id: string; noteTitle: string; question: string; options: QuizOption[] } & Partial<
-    Pick<QuestionResult, "selectedKey" | "correctKey" | "isCorrect" | "explanation" | "quote" | "noteId">
+  questions: ({ id: string; noteTitle: string; type: QuestionType; question: string; options: QuizOption[] } & Partial<
+    Pick<QuestionResult, "selectedKey" | "correctKey" | "text" | "acceptedAnswers" | "gradedBy" | "feedback" | "isCorrect" | "explanation" | "quote" | "noteId">
   >)[];
 };
 
@@ -319,19 +352,27 @@ export type Mistake = {
   quizId: string;
   noteId: string;
   noteTitle: string;
+  type: QuestionType;
   question: string;
   options: QuizOption[];
-  lastSelectedKey: string;
+  lastSelectedKey: string | null;
+  lastText: string | null;
   lastWrongAt: string;
 };
 
-export type MistakeResult = {
-  questionId: string;
-  selectedKey: string;
-  correctKey: string;
-  isCorrect: boolean;
-  explanation: string;
-  quote?: string | null;
+export type MistakeResult = Pick<
+  QuestionResult,
+  "questionId" | "selectedKey" | "text" | "correctKey" | "acceptedAnswers" | "gradedBy" | "feedback" | "isCorrect" | "explanation" | "quote"
+>;
+
+/** Kết quả theo chủ đề của một ghi chú, để tìm phần yếu. */
+export type NoteTopics = {
+  noteId: string;
+  noteTitle: string;
+  /** total, wrong tính trên tối đa 10 câu gần nhất của chủ đề. */
+  topics: { topic: string; total: number; wrong: number; weak: boolean }[];
+  /** Số câu đã làm nhưng chưa được xếp chủ đề (tạo trước khi có tính năng này). */
+  untagged: number;
 };
 
 export type AdminStats = {

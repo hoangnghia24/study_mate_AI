@@ -17,6 +17,7 @@ import { reviewRouter } from "./routes/review.js";
 import { roadmapsRouter } from "./routes/roadmaps.js";
 import { statsRouter } from "./routes/stats.js";
 import { subjectsRouter } from "./routes/subjects.js";
+import { weakTopicsRouter } from "./routes/weakTopics.js";
 import { requireAuth, requireRole } from "./utils/auth.js";
 import { ApiError } from "./utils/http.js";
 
@@ -43,6 +44,7 @@ app.use("/api/v1/files", filesRouter);
 const learner = [requireAuth];
 app.use("/api/v1/subjects", learner, subjectsRouter);
 app.use("/api/v1/notes", learner, notesRouter, noteToolsRouter);
+app.use("/api/v1/review/topics", learner, weakTopicsRouter);
 app.use("/api/v1/review", learner, reviewRouter);
 app.use("/api/v1/quizzes", learner, quizzesRouter);
 app.use("/api/v1/stats", learner, statsRouter);

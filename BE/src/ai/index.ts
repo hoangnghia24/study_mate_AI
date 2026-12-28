@@ -5,6 +5,7 @@
 import { config } from "../config.js";
 import { mathRule, parseAiJson } from "../utils/mathText.js";
 import { locateQuote } from "./quote.js";
+import { avoidText, cleanTopic, type QuizFocus, topicListSchema, topicRule, topicSchema } from "./topics.js";
 
 export type AiErrorCode = "AI_INVALID_OUTPUT" | "AI_UNAVAILABLE" | "AI_TIMEOUT";
 
@@ -14,10 +15,20 @@ export class AiError extends Error {
   }
 }
 
+/** choice: trắc nghiệm 4 lựa chọn; truefalse: đúng/sai; fill: điền từ; short: trả lời ngắn. */
+export const QUESTION_TYPES = ["choice", "truefalse", "fill", "short"] as const;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+
 export type QuizQuestion = {
+  /** Không có = trắc nghiệm. */
+  type?: QuestionType;
+  topic?: string;
   question: string;
   options: { key: string; text: string }[];
-  correctKey: string;
+  /** Chỉ có ở câu chọn đáp án (choice, truefalse). */
+  correctKey?: string;
+  /** Chỉ có ở câu gõ chữ (fill, short): đáp án mẫu đứng đầu, sau đó là các cách viết khác được chấp nhận. */
+  acceptedAnswers?: string[];
   explanation: string;
   /** Câu trong ghi chú chứa đáp án (đã dò thấy trong ghi chú), null nếu không dò thấy. */
   quote?: string | null;
@@ -28,7 +39,7 @@ const KEYS = ["A", "B", "C", "D"];
 /** Mỗi lần gọi AI cho PDF được chờ lâu hơn (chạy nền, không giữ request của trình duyệt). */
 const PDF_TIMEOUT_MS = 300_000;
 /** Mỗi lượt tạo tối đa 10 câu quiz có thể mất hơn 1 phút trên máy yếu. */
-const QUIZ_TIMEOUT_MS = 180_000;
+export const QUIZ_TIMEOUT_MS = 180_000;
 
 const summarySchema = {
   type: "object",
@@ -44,9 +55,10 @@ export const QUIZ_MAX_QUESTIONS = 100;
 /** Mỗi lần gọi AI tạo tối đa 10 câu: quiz dài được tạo thành nhiều lượt để JSON không bị cắt. */
 export const QUIZ_BATCH = 10;
 
-const quizSchema = (count: number) => ({
+const quizSchema = (count: number, focus?: QuizFocus) => ({
   type: "object",
   properties: {
+    ...topicListSchema(focus),
     questions: {
       type: "array",
       minItems: count,
@@ -56,6 +68,7 @@ const quizSchema = (count: number) => ({
         properties: {
           // Đứng đầu để AI chọn câu nguồn trước rồi mới đặt câu hỏi về câu đó.
           quote: { type: "string" },
+          topic: topicSchema(focus),
           question: { type: "string" },
           options: {
             type: "array",
@@ -70,11 +83,11 @@ const quizSchema = (count: number) => ({
           correctKey: { type: "string", enum: KEYS },
           explanation: { type: "string" },
         },
-        required: ["quote", "question", "options", "correctKey", "explanation"],
+        required: ["quote", "topic", "question", "options", "correctKey", "explanation"],
       },
     },
   },
-  required: ["questions"],
+  required: [...Object.keys(topicListSchema(focus)), "questions"],
 });
 
 const keyPointsSchema = {
@@ -163,7 +176,7 @@ export function validateSummary(raw: unknown): string[] | null {
  * Kiểm tra quiz: cần ít nhất `count` câu hợp lệ (thừa thì lấy `count` câu đầu),
  * mỗi câu 4 lựa chọn A–D, không trùng câu hỏi.
  */
-export function validateQuiz(raw: unknown, count = 5): QuizQuestion[] | null {
+export function validateQuiz(raw: unknown, count = 5, focus?: QuizFocus): QuizQuestion[] | null {
   const questions = (raw as { questions?: unknown })?.questions;
   if (!Array.isArray(questions) || questions.length < count) return null;
   const picked = (questions as QuizQuestion[]).slice(0, count);
@@ -174,9 +187,9 @@ export function validateQuiz(raw: unknown, count = 5): QuizQuestion[] | null {
     if (!Array.isArray(q.options) || q.options.length !== 4) return null;
     const keys = q.options.map((o) => o?.key).join("");
     if (keys !== "ABCD" || !q.options.every((o) => isText(o.text))) return null;
-    if (!KEYS.includes(q.correctKey) || !isText(q.explanation)) return null;
+    if (!KEYS.includes(q.correctKey ?? "") || !isText(q.explanation)) return null;
   }
-  return picked;
+  return picked.map((q) => ({ ...q, type: "choice", topic: cleanTopic(q.topic, focus) }));
 }
 
 /** Ghi chú tới 20.000 ký tự: cần ngữ cảnh lớn hơn mặc định 4096 token của Ollama, nếu không JSON bị cắt. */
@@ -244,6 +257,10 @@ export function splitForQuiz(content: string, parts: number): string[] {
   return sections;
 }
 
+/** Bắt AI chọn câu nguồn trước khi đặt câu hỏi, dùng chung cho mọi dạng câu. Nối tiếp bằng "rồi ...". */
+export const QUOTE_FIRST_RULE =
+  "Với mỗi câu, trước hết chép nguyên văn vào quote một câu trong ghi chú (không sửa chữ, không dịch; nếu là bảng thì chép cả hàng có số liệu), ";
+
 /**
  * Tạo quiz `count` câu (mặc định 5). Quá 10 câu thì chia nhiều lượt, lượt sau tránh trùng câu đã có.
  * `onProgress(số câu đã có)` được gọi sau mỗi lượt, để job chạy nền báo tiến độ.
@@ -257,17 +274,19 @@ export async function generateQuiz(
   count = 5,
   onProgress?: (done: number) => void,
   allowFewer = false,
+  focus: QuizFocus = {},
 ) {
   const questions: QuizQuestion[] = [];
   const unverified: QuizQuestion[] = [];
-  const seen = new Set<string>();
+  const seen = new Set([...(focus.avoid ?? []), ...(focus.missed ?? [])].map((q) => q.trim().toLowerCase()));
   // Đã đủ câu nhưng còn câu chưa dò thấy câu trích: chỉ gọi thêm một lượt, vì mỗi lượt có thể mất hơn 1 phút.
   let replaced = false;
   // Thêm vài lượt dự phòng nếu AI trả câu trùng với lượt trước.
   const maxRounds = Math.ceil(count / QUIZ_BATCH) + 3;
   // Số lượt liên tiếp gần như không thêm được câu mới (AI đã hết ý để hỏi).
   let staleRounds = 0;
-  const sections = splitForQuiz(content, Math.ceil(count / QUIZ_BATCH));
+  // Quiz theo phần yếu cần cả ghi chú vì không biết chủ đề nằm ở đoạn nào.
+  const sections = focus.topics?.length ? [content] : splitForQuiz(content, Math.ceil(count / QUIZ_BATCH));
   for (let round = 0; round < maxRounds && questions.length < count && staleRounds < 2; round++) {
     const have = questions.length + unverified.length;
     if (have >= count) {
@@ -275,26 +294,26 @@ export async function generateQuiz(
       replaced = true;
     }
     const need = Math.min(QUIZ_BATCH, count - (have >= count ? questions.length : have));
-    const avoid = have
-      ? "\n\nCác câu hỏi đã có, KHÔNG được hỏi lại hoặc hỏi ý tương tự:\n" + [...questions, ...unverified].map((q) => `- ${q.question.slice(0, 120)}`).join("\n")
-      : "";
+    const avoid = avoidText([...questions, ...unverified].map((q) => q.question), focus);
     const batch = await withRetry(
       () =>
         callOllama(
           `Bạn tạo đúng ${need} câu hỏi trắc nghiệm từ ghi chú học tập. Chỉ dùng nội dung ghi chú. ` +
-            "Câu hỏi bao quát nhiều phần khác nhau của ghi chú. " +
-            "Với mỗi câu, trước hết chép nguyên văn vào quote một câu trong ghi chú (không sửa chữ, không dịch; nếu là bảng thì chép cả hàng có số liệu), rồi đặt câu hỏi mà câu đó trả lời được. " +
+            (focus.topics?.length ? "" : "Câu hỏi bao quát nhiều phần khác nhau của ghi chú. ") +
+            QUOTE_FIRST_RULE +
+            "rồi đặt câu hỏi mà câu đó trả lời được. " +
+            topicRule(focus) +
             "Mỗi câu có đúng 4 lựa chọn với key A, B, C, D và chỉ đúng một lựa chọn đúng; correctKey là key của lựa chọn đó. " +
             "Không dùng câu hỏi phủ định dạng \"KHÔNG\" hay \"NOT\". " +
             "Phương án sai hợp lý nhưng rõ ràng sai. Không lộ đáp án trong câu hỏi, không trùng câu hỏi. " +
             "explanation dài 1-2 câu, giải thích bằng nội dung, không nhắc tới chữ cái A, B, C, D. " +
             languageRule(content),
           sections[round % sections.length] + avoid,
-          quizSchema(need),
+          quizSchema(need, focus),
           NOTE_CTX,
           QUIZ_TIMEOUT_MS,
         ),
-      (raw) => validateQuiz(raw, need),
+      (raw) => validateQuiz(raw, need, focus),
     ).catch((error) => {
       // Lượt gọi thêm bị lỗi thì vẫn trả quiz đang có.
       if (have >= count) return null;

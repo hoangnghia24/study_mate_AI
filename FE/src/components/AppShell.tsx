@@ -44,6 +44,7 @@ function MainNav({ pathname }: { pathname: string }) {
       <Link href="/ask" className={navClass(pathname === "/ask")}>💬 Hỏi AI theo môn</Link>
       <Link href="/roadmaps" className={navClass(pathname.startsWith("/roadmaps"))}>🗺 Lộ trình ôn</Link>
       <Link href="/review" className={navClass(pathname === "/review")}>🎯 Ôn câu sai</Link>
+      <Link href="/review/weak" className={navClass(pathname === "/review/weak")}>📉 Phần yếu</Link>
       <Link href="/review/flashcards" className={navClass(pathname === "/review/flashcards")}>🃏 Ôn thẻ</Link>
       <Link href="/exams" className={navClass(pathname.startsWith("/exams"))}>⏱ Thi thử</Link>
       <Link href="/trash" className={navClass(pathname === "/trash")}>🗑 Thùng rác</Link>

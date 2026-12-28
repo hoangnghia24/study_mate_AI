@@ -1,9 +1,12 @@
 /**
  * Quiz nhiều câu (trên 10 câu) mất vài phút với model local, lâu hơn giới hạn chờ của request HTTP.
- * Vì vậy tạo quiz lớn chạy nền giống nhập PDF: trả job ngay, frontend hỏi tiến độ tới khi xong.
+ * Quiz trộn nhiều dạng câu cũng vậy, vì mỗi dạng cần một lượt gọi AI riêng.
+ * Vì vậy các quiz này được tạo ở nền giống nhập PDF: trả job ngay, frontend hỏi tiến độ tới khi xong.
  */
 import { randomUUID } from "node:crypto";
-import { AiError, generateQuiz } from "../ai/index.js";
+import { AiError, type QuestionType } from "../ai/index.js";
+import { generateMixedQuiz } from "../ai/questionTypes.js";
+import type { QuizFocus } from "../ai/topics.js";
 import { Quiz } from "../models/Quiz.js";
 import { ApiError } from "../utils/http.js";
 import { assertNoteStillExists } from "../utils/noteGuards.js";
@@ -30,7 +33,7 @@ export type QuizJob = {
   error: { code: string; message: string } | null;
 };
 
-type QuizInput = { ownerId: string; noteId: string; noteTitle: string; content: string; count: number };
+type QuizInput = { ownerId: string; noteId: string; noteTitle: string; content: string; count: number; types: QuestionType[]; focus: QuizFocus };
 
 const jobs = new Map<string, QuizJob>();
 const jobOwners = new Map<string, string>();
@@ -75,12 +78,12 @@ export function startQuizJob(input: QuizInput): QuizJob {
 
 async function runJob(job: QuizJob, input: QuizInput) {
   try {
-    const { questions, model } = await generateQuiz(input.content, input.count, (done) => {
+    const { questions, model } = await generateMixedQuiz(input.content, input.count, input.types, input.focus, (done) => {
       job.progress = Math.round((95 * done) / input.count);
       job.message = `AI đang tạo câu hỏi (${done}/${input.count})...`;
-    }, true);
+    });
     await assertNoteStillExists(input.noteId);
-    const quiz = await Quiz.create({ note: input.noteId, owner: input.ownerId, questions, model });
+    const quiz = await Quiz.create({ note: input.noteId, owner: input.ownerId, questions, model, focusTopics: input.focus.topics });
     const message =
       questions.length < input.count
         ? `Ghi chú chỉ đủ ý cho ${questions.length} câu hỏi khác nhau, AI đã tạo ${questions.length}/${input.count} câu.`

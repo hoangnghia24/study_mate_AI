@@ -9,18 +9,19 @@ import { NoteContent, QuoteFocus } from "@/components/NoteContent";
 import { AskAI } from "@/components/AskAI";
 import { ExportMenu } from "@/components/ExportMenu";
 import { useJobs } from "@/components/JobsProvider";
+import { QuizProgress } from "@/components/QuizProgress";
+import { QuizTypePicker } from "@/components/QuizTypePicker";
+import { useQuizCreator } from "@/components/useQuizCreator";
 import { ShareModal } from "@/components/ShareModal";
 import { SubjectBadge } from "@/components/SubjectBadge";
 import { useAuth } from "@/components/AuthProvider";
 import { useSubjects } from "@/components/SubjectsProvider";
 import { useToast } from "@/components/ToastProvider";
-import { AiSummary, api, ApiError, codeText, errorText, isAborted, formatDate, formatDateTime, Note, Quiz, QuizJob } from "@/lib/api";
+import { AiSummary, api, errorText, isAborted, formatDate, formatDateTime, Note, NoteTopics, QuestionType, Quiz } from "@/lib/api";
 import { noteHtml } from "@/lib/exportFile";
 
 /** Gợi ý câu hỏi nhanh cho người mới dùng. */
 const SUGGESTIONS = ["Ý chính của bài này là gì?", "Giải thích khái niệm quan trọng nhất", "Cho một ví dụ minh họa"];
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const SOURCE_NAME = { pdf: "file PDF", docx: "file Word", pptx: "file PowerPoint", xlsx: "file Excel", youtube: "video YouTube", web: "trang web" };
 
@@ -30,7 +31,8 @@ export default function NoteDetailPage() {
   const { findSubject } = useSubjects();
   const { user: me } = useAuth();
   const toast = useToast();
-  const { doneCount, refresh: refreshJobs, watch } = useJobs();
+  const { doneCount } = useJobs();
+  const quizCreator = useQuizCreator();
   // Cho phép hủy chờ khi AI chạy chậm (AI vẫn có thể hoàn tất ở máy chủ).
   const waiting = useRef<AbortController | null>(null);
   useEffect(() => () => waiting.current?.abort(), []);
@@ -40,10 +42,9 @@ export default function NoteDetailPage() {
   const [error, setError] = useState("");
   const [summarizing, setSummarizing] = useState(false);
   const [summaryError, setSummaryError] = useState("");
-  const [creatingQuiz, setCreatingQuiz] = useState(false);
-  const [quizError, setQuizError] = useState("");
-  // Tiến độ khi tạo quiz lớn chạy nền.
-  const [quizJob, setQuizJob] = useState<QuizJob | null>(null);
+  const [types, setTypes] = useState<QuestionType[]>(["choice"]);
+  // Số chủ đề hay sai của ghi chú này.
+  const [weakCount, setWeakCount] = useState(0);
   // Số câu quiz người dùng chọn (1–100, mặc định 5).
   // Giữ nguyên chữ đang gõ (kể cả ô trống), chỉ đưa về khoảng hợp lệ khi rời ô hoặc tạo quiz.
   const [countText, setCountText] = useState("5");
@@ -63,6 +64,12 @@ export default function NoteDetailPage() {
     api<Quiz[]>(`/quizzes?noteId=${id}`).then((res) => setQuizzes(res.data)).catch(() => {});
   }, [id, doneCount]);
 
+  useEffect(() => {
+    api<NoteTopics[]>(`/review/topics?noteId=${id}`)
+      .then((res) => setWeakCount(res.data[0]?.topics.filter((t) => t.weak).length ?? 0))
+      .catch(() => {});
+  }, [id]);
+
   async function summarize() {
     setSummarizing(true);
     setSummaryError("");
@@ -75,55 +82,6 @@ export default function NoteDetailPage() {
       if (!isAborted(e)) setSummaryError(errorText(e)); // giữ nguyên bản tóm tắt cũ
     } finally {
       setSummarizing(false);
-    }
-  }
-
-  async function createQuiz() {
-    setCreatingQuiz(true);
-    setQuizError("");
-    waiting.current = new AbortController();
-    let unwatch = () => {};
-    try {
-      const signal = waiting.current.signal;
-      // Quiz đến 10 câu trả về ngay; quiz lớn hơn trả về job chạy nền, cần hỏi tiến độ.
-      const res = await api<Quiz | QuizJob>(`/notes/${id}/quizzes`, {
-        method: "POST",
-        body: { count: questionCount },
-        signal,
-      });
-      let quizId = res.data.id;
-      if ("status" in res.data) {
-        let job: QuizJob = res.data;
-        setQuizJob(job);
-        unwatch = watch(job.id); // trang này tự báo khi xong
-        void refreshJobs();
-        let failures = 0;
-        while (job.status === "running") {
-          await sleep(2000);
-          if (signal.aborted) throw new ApiError("ABORTED", "Đã hủy chờ.");
-          try {
-            job = (await api<QuizJob>(`/notes/quiz-jobs/${job.id}`, { signal })).data;
-            failures = 0;
-            setQuizJob(job);
-          } catch (e) {
-            // Mạng chập chờn thì thử lại vài lần trước khi báo lỗi.
-            if (isAborted(e) || ++failures >= 5 || (e instanceof ApiError && e.code === "JOB_NOT_FOUND")) throw e;
-          }
-        }
-        if (job.status === "failed" || !job.quizId) {
-          const { code, message } = job.error ?? { code: "INTERNAL_ERROR", message: "Không tạo được quiz." };
-          throw new ApiError(code, codeText(code, message));
-        }
-        quizId = job.quizId;
-        if (job.created < job.count) toast(job.message, "error");
-      }
-      router.push(`/quizzes/${quizId}`);
-    } catch (e) {
-      // Hủy chờ hoặc rời trang: từ đây việc nền báo ở đầu trang.
-      if (isAborted(e)) unwatch();
-      else setQuizError(errorText(e));
-      setCreatingQuiz(false);
-      setQuizJob(null);
     }
   }
 
@@ -235,7 +193,7 @@ export default function NoteDetailPage() {
 
           <section className="card p-5">
             <h2 className="font-semibold">📋 Luyện tập với AI</h2>
-            <p className="mb-3 mt-1 text-xs text-muted">{questionCount} câu hỏi · 4 lựa chọn mỗi câu</p>
+            <p className="mb-3 mt-1 text-xs text-muted">{questionCount} câu hỏi{types.length > 1 && `, chia đều cho ${types.length} dạng`}</p>
             <label className="mb-1 block text-xs font-medium" htmlFor="question-count">Số câu hỏi</label>
             <div className="mb-2 flex gap-2">
               <input
@@ -265,19 +223,18 @@ export default function NoteDetailPage() {
                 Ghi chú ngắn có thể không đủ ý cho nhiều câu khác nhau.
               </p>
             )}
-            {quizError && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-danger">{quizError}</p>}
-            <button onClick={createQuiz} disabled={creatingQuiz} className="btn-primary mt-1 w-full">
-              {creatingQuiz ? "AI đang tạo quiz..." : "+ Tạo quiz mới"}
+            <QuizTypePicker value={types} onChange={setTypes} />
+            {quizCreator.error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-danger">{quizCreator.error}</p>}
+            <button onClick={() => quizCreator.create(id, { count: questionCount, types })} disabled={quizCreator.creating} className="btn-primary mt-1 w-full">
+              {quizCreator.creating ? "AI đang tạo quiz..." : "+ Tạo quiz mới"}
             </button>
-            {creatingQuiz && quizJob && (
-              <div className="mt-3">
-                <div className="h-2 overflow-hidden rounded-full bg-canvas">
-                  <div className="h-full bg-primary transition-all" style={{ width: `${quizJob.progress}%` }} />
-                </div>
-                <p className="mt-1 text-[11px] text-muted">{quizJob.message} Bạn có thể rời trang, quiz vẫn được tạo và hiện trong lịch sử.</p>
-              </div>
+            {quizCreator.creating && quizCreator.job && <QuizProgress job={quizCreator.job} />}
+            {quizCreator.creating && <button onClick={quizCreator.cancel} className="mt-2 w-full text-xs text-muted underline">Hủy chờ</button>}
+            {weakCount > 0 && (
+              <Link href={`/review/weak?noteId=${id}`} className="mt-3 block rounded-lg bg-amber-50 px-3 py-2 text-xs text-warning">
+                📉 Bạn hay sai {weakCount} chủ đề của ghi chú này. <b>Luyện phần yếu →</b>
+              </Link>
             )}
-            {creatingQuiz && <button onClick={cancelWaiting} className="mt-2 w-full text-xs text-muted underline">Hủy chờ</button>}
           </section>
 
           <FlashcardPanel noteId={id} />
@@ -304,7 +261,7 @@ export default function NoteDetailPage() {
                     </Link>
                   </div>
                   <p className="text-xs text-muted">
-                    {quiz.questions.length} câu · {formatDateTime(quiz.createdAt)} · {quiz.attempts.length} lần làm
+                    {quiz.focusTopics.length > 0 && "🎯 Phần yếu · "}{quiz.questions.length} câu · {formatDateTime(quiz.createdAt)} · {quiz.attempts.length} lần làm
                   </p>
                   {quiz.attempts.length > 0 && (
                     <p className="mt-1 flex flex-wrap gap-x-2 text-xs">

@@ -3,7 +3,10 @@ import { isValidObjectId, type Types } from "mongoose";
 import { FlashcardDeck } from "../models/FlashcardDeck.js";
 import { Note } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
-import { notFound, validationError } from "../utils/http.js";
+import { gradeAnswers, needsAi, parseAnswer, storedCorrect } from "../quiz/grade.js";
+import { isTextType } from "../quiz/answerFields.js";
+import { notFound } from "../utils/http.js";
+import { takeAiCall } from "../utils/rateLimit.js";
 import { isDue, previewDays } from "../utils/schedule.js";
 
 /** Ôn câu sai: gom các câu trả lời sai ở mọi quiz của người học để luyện lại. */
@@ -30,21 +33,30 @@ export async function findMistakes(owner: Types.ObjectId | string, noteId?: stri
     for (const q of quiz.questions) {
       if (q.flagged) continue; // câu người học đã báo sai
       const id = String(q._id);
-      let last: { selectedKey: string; submittedAt: Date } | null = null;
+      let last: { selectedKey: string | null; text: string | null; isCorrect: boolean; submittedAt: Date } | null = null;
       for (const a of attempts) {
         const answer = a.answers.find((x) => x.questionId === id);
-        if (answer?.selectedKey) last = { selectedKey: answer.selectedKey, submittedAt: a.submittedAt! };
+        if (!answer?.selectedKey && !answer?.text) continue;
+        last = {
+          selectedKey: answer.selectedKey ?? null,
+          text: answer.text ?? null,
+          // Câu chọn đáp án so với đáp án hiện tại (có thể đã được sửa); câu gõ chữ giữ kết quả đã chấm.
+          isCorrect: isTextType(q.type) ? storedCorrect(answer, q) : answer.selectedKey === q.correctKey,
+          submittedAt: a.submittedAt!,
+        };
       }
-      if (!last || last.selectedKey === q.correctKey) continue;
+      if (!last || last.isCorrect) continue;
       if (q.masteredAt && q.masteredAt >= last.submittedAt) continue;
       mistakes.push({
         questionId: id,
         quizId: String(quiz._id),
         noteId: String(quiz.note),
         noteTitle,
+        type: q.type ?? "choice",
         question: q.question,
         options: q.options.map((o) => ({ key: o.key, text: o.text })),
         lastSelectedKey: last.selectedKey,
+        lastText: last.text,
         lastWrongAt: last.submittedAt,
       });
     }
@@ -100,24 +112,37 @@ reviewRouter.get("/mistakes", async (req, res) => {
   res.json({ data: mistakes, meta: { total: mistakes.length, notes: [...byNote.values()] } });
 });
 
-/** POST /review/mistakes/:questionId {selectedKey}: trả lời lại một câu sai; đúng thì câu được đánh dấu đã thuộc. */
+/**
+ * POST /review/mistakes/:questionId {selectedKey} hoặc {text}: trả lời lại một câu sai; đúng thì câu được đánh dấu đã thuộc.
+ * {selfCorrect: true}: người học tự chấm câu gõ chữ là đúng sau khi so với đáp án mẫu.
+ */
 reviewRouter.post("/mistakes/:questionId", async (req, res) => {
-  const questionId = String(req.params.questionId);
-  const selectedKey = req.body?.selectedKey;
-  if (!["A", "B", "C", "D"].includes(selectedKey)) {
-    throw validationError({ selectedKey: "selectedKey phải là A, B, C hoặc D." });
-  }
+  const { questionId } = req.params;
   if (!isValidObjectId(questionId)) throw notFound("question");
   const quiz = await Quiz.findOne({ owner: req.user!._id, "questions._id": questionId });
   const question = quiz?.questions.id(questionId);
   if (!quiz || !question) throw notFound("question");
 
-  const isCorrect = selectedKey === question.correctKey;
-  if (isCorrect) {
-    question.masteredAt = new Date();
-    await quiz.save();
+  const selfCorrect = req.body?.selfCorrect === true && isTextType(question.type);
+  const answer = selfCorrect ? null : parseAnswer(question, req.body ?? {}, isTextType(question.type) ? "text" : "selectedKey");
+  if (needsAi(question, answer)) takeAiCall(req);
+  const graded = selfCorrect ? { isCorrect: true, gradedBy: "self" as const } : (await gradeAnswers([{ question, answer }]))[0];
+  if (graded.isCorrect) {
+    // Chỉ ghi trường này vì trong lúc AI chấm, quiz có thể đã được làm lại hoặc sửa.
+    await Quiz.updateOne({ _id: quiz._id, "questions._id": questionId }, { $set: { "questions.$.masteredAt": new Date() } });
   }
   res.json({
-    data: { questionId, selectedKey, correctKey: question.correctKey, isCorrect, explanation: question.explanation, quote: question.quote },
+    data: {
+      questionId,
+      selectedKey: answer?.selectedKey ?? null,
+      text: answer?.text ?? null,
+      correctKey: question.correctKey ?? null,
+      acceptedAnswers: question.acceptedAnswers ?? [],
+      isCorrect: graded.isCorrect,
+      gradedBy: graded.gradedBy ?? null,
+      feedback: "feedback" in graded ? graded.feedback : "",
+      explanation: question.explanation,
+      quote: question.quote,
+    },
   });
 });

@@ -1,7 +1,7 @@
 // Xuất ghi chú và quiz ra Word (thư viện docx, chỉ tải khi bấm xuất) hoặc PDF (hộp thoại in của trình duyệt).
 import DOMPurify from "dompurify";
 import type { ParagraphChild } from "docx";
-import type { FullQuestion } from "./api";
+import { type FullQuestion, isTextType } from "./api";
 import { drawMathIn, latexOf, markMath, MATH_SELECTOR } from "./math";
 import { wordMath } from "./mathWord";
 import { escapeHtml, toHtml } from "./noteHtml";
@@ -13,10 +13,12 @@ export function quizHtml(title: string, questions: FullQuestion[], withAnswers: 
   const list = questions.map(
     (q, i) =>
       `<p><strong>Câu ${i + 1}.</strong> ${escapeHtml(q.question)}</p>` +
-      q.options.map((o) => `<p>${o.key}. ${escapeHtml(o.text)}</p>`).join(""),
+      q.options.map((o) => `<p>${o.key}. ${escapeHtml(o.text)}</p>`).join("") +
+      // Chỗ để viết tay câu trả lời ngắn (câu điền từ đã có chỗ trống trong câu).
+      (q.type === "short" ? `<p>${".".repeat(100)}</p>`.repeat(2) : ""),
   );
   const answers = questions.map(
-    (q, i) => `<p><strong>Câu ${i + 1}: ${q.correctKey}.</strong> ${escapeHtml(q.explanation)}</p>` +
+    (q, i) => `<p><strong>Câu ${i + 1}: ${isTextType(q.type) ? escapeHtml(q.acceptedAnswers.join(" / ")) : `${q.correctKey}.`}</strong> ${escapeHtml(q.explanation)}</p>` +
       (q.quote ? `<p><em>Trích ghi chú: “${escapeHtml(q.quote)}”</em></p>` : ""),
   );
   return `<h1>${escapeHtml(title)}</h1>${list.join("")}${withAnswers ? `<h2>Đáp án</h2>${answers.join("")}` : ""}`;

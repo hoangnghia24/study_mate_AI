@@ -24,7 +24,28 @@ export const ollama = {
 
 let questionCounter = 0;
 
-function fakeAnswer(format: { properties: Record<string, { minItems?: number }> }) {
+type FakeSchema = { minItems?: number; enum?: string[]; items?: { properties?: Record<string, FakeSchema> } };
+
+/** Các dòng "Ý 1: ...", "Ý 2: ..." để AI giả chép ra câu đúng/sai và điền từ (hai dạng này phải có thật trong ghi chú). */
+export const FACT_LINES = Array.from({ length: 60 }, (_, i) => `Ý ${i + 1}: TCP là giao thức hướng kết nối.`);
+
+/** Một câu giả đúng dạng mà schema yêu cầu. */
+function fakeQuestion(fields: Record<string, FakeSchema>, i: number) {
+  const n = ollama.mode === "repeat" ? `lặp ${i}` : `số ${++questionCounter}`;
+  const fact = FACT_LINES[(ollama.mode === "repeat" ? i : questionCounter) % FACT_LINES.length];
+  if (fields.fact) return { fact, wrongVersion: fact.replace("hướng kết nối", "phi trạng thái") };
+  if (fields.sentence) return { sentence: fact, answer: "hướng kết nối", alternatives: ["connection-oriented"] };
+  if (!fields.options) return { question: `Vì sao có ý ${n}?`, answer: "Vì TCP cần thiết lập kết nối trước." };
+  return {
+    question: ollama.mode === "repeat" ? `Câu ${n}?` : `Câu hỏi ${n}?`,
+    // Lựa chọn đúng có chữ "Đúng" để test tìm được đáp án sau khi backend xáo thứ tự lựa chọn.
+    options: ["A", "B", "C", "D"].map((key) => ({ key, text: key === "ABCD"[i % 4] ? `Đúng ${i}` : `Sai ${key}` })),
+    correctKey: "ABCD"[i % 4],
+    explanation: "Giải thích ngắn.",
+  };
+}
+
+function fakeAnswer(format: { properties: Record<string, FakeSchema> }) {
   const props = format.properties;
   const sent = ollama.calls.at(-1)?.content ?? "";
   const firstLine = sent.replace(/^(GHI CHÚ:|\[GHI CHÚ 1: .*\])\n/, "").split("\n")[0];
@@ -35,14 +56,19 @@ function fakeAnswer(format: { properties: Record<string, { minItems?: number }> 
     return {
       questions: Array.from({ length: props.questions.minItems ?? 5 }, (_, i) => ({
         quote: quote(i),
-        question: ollama.mode === "repeat" ? `Câu lặp ${i}?` : `Câu hỏi số ${++questionCounter}?`,
-        // Lựa chọn đúng có chữ "Đúng" để test tìm được đáp án sau khi backend xáo thứ tự lựa chọn.
-        options: ["A", "B", "C", "D"].map((key) => ({ key, text: key === "ABCD"[i % 4] ? `Đúng ${i}` : `Sai ${key}` })),
-        correctKey: "ABCD"[i % 4],
-        explanation: "Giải thích ngắn.",
+        // Quiz phần yếu chỉ được chọn trong các chủ đề đã cho; còn lại xen kẽ hai chủ đề.
+        topic: (props.questions.items?.properties?.topic?.enum ?? ["Bắt tay ba bước", "Truyền dữ liệu"])[i % 2] ?? props.questions.items!.properties!.topic.enum![0],
+        ...fakeQuestion(props.questions.items!.properties!, i),
       })),
     };
   }
+  // Chấm câu trả lời ngắn: có chữ "thiết lập" thì cho là đúng ý.
+  if (props.verdict) {
+    const good = sent.split("NGƯỜI HỌC TRẢ LỜI:")[1].includes("thiết lập");
+    return { studentMeaning: "…", verdict: good ? "đúng" : "thiếu", feedback: good ? "Đủ ý." : "Thiếu ý chính." };
+  }
+  // Xếp chủ đề cho câu hỏi cũ: danh sách tên. Lộ trình ôn cũng có topics nhưng mỗi mục là một đối tượng, xử lý ở dưới.
+  if (props.topics && !props.topics.items?.properties) return { topics: Array.from({ length: props.topics.minItems! }, () => "Chủ đề AI xếp") };
   if (props.cards) {
     return {
       cards: Array.from({ length: props.cards.minItems ?? 10 }, (_, i) => ({ front: `Khái niệm ${i + 1}?`, back: `Định nghĩa ${i + 1}.` })),
