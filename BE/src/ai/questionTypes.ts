@@ -4,6 +4,7 @@
  */
 import { config } from "../config.js";
 import { matchesText, normalizeAnswer } from "../quiz/textMatch.js";
+import { isSameAnswer } from "./fillAnswer.js";
 import {
   AiError, callOllama, generateQuiz, isText, isVietnamese, languageRule, NOTE_CTX, QUESTION_TYPES, type QuestionType,
   QUIZ_BATCH, QUIZ_TIMEOUT_MS, QUOTE_FIRST_RULE, type QuizQuestion, splitForQuiz, withRetry,
@@ -55,7 +56,7 @@ function rulesFor(type: TextType, count: number) {
       "sentence là đúng một câu chép nguyên văn từ ghi chú, tự nó đủ nghĩa. " +
       "answer là thuật ngữ, tên gọi hoặc con số quan trọng nhất trong sentence, 1 đến 4 từ, chép y nguyên từ sentence và lấy trọn cả cụm từ. " +
       "Khi che answer đi, phần còn lại của sentence phải đủ dữ kiện để chỉ có một đáp án, nên answer chỉ xuất hiện một lần trong sentence. " +
-      "alternatives là các cách viết khác của chính answer như tên viết tắt hoặc tên tiếng Anh; không có thì để mảng rỗng. "
+      "alternatives chỉ gồm tên viết tắt hoặc tên tiếng Anh của chính answer, không ghi khái niệm khác hay con số khác; không có thì để mảng rỗng. "
     );
   }
   return (
@@ -171,7 +172,7 @@ export function parseQuestion(
   const question = parts.join(BLANK);
   const others = Array.isArray(q.alternatives) ? q.alternatives.filter(isText).map((a) => a.trim().slice(0, FILL_MAX)) : [];
   const acceptedAnswers = [answer];
-  for (const other of others) if (normalizeAnswer(other) && !matchesText(other, acceptedAnswers)) acceptedAnswers.push(other);
+  for (const other of others) if (isSameAnswer(answer, other, content) && !matchesText(other, acceptedAnswers)) acceptedAnswers.push(other);
   return { ...base, question, acceptedAnswers, quote };
 }
 

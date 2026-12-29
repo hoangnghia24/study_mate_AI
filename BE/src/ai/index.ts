@@ -4,6 +4,7 @@
  */
 import { config } from "../config.js";
 import { mathRule, parseAiJson } from "../utils/mathText.js";
+import { cleanChoice } from "./choiceText.js";
 import { locateQuote } from "./quote.js";
 import { avoidText, cleanTopic, type QuizFocus, topicListSchema, topicRule, topicSchema } from "./topics.js";
 
@@ -175,6 +176,8 @@ export function validateSummary(raw: unknown): string[] | null {
 /**
  * Kiểm tra quiz: cần ít nhất `count` câu hợp lệ (thừa thì lấy `count` câu đầu),
  * mỗi câu 4 lựa chọn A–D, không trùng câu hỏi.
+ * Đúng định dạng nhưng câu hỏng (lựa chọn trùng nhau, giải thích nói đáp án khác) thì chỉ bỏ câu đó,
+ * nên kết quả có thể ít hơn `count`; nơi gọi sẽ xin thêm câu bù.
  */
 export function validateQuiz(raw: unknown, count = 5, focus?: QuizFocus): QuizQuestion[] | null {
   const questions = (raw as { questions?: unknown })?.questions;
@@ -189,7 +192,8 @@ export function validateQuiz(raw: unknown, count = 5, focus?: QuizFocus): QuizQu
     if (keys !== "ABCD" || !q.options.every((o) => isText(o.text))) return null;
     if (!KEYS.includes(q.correctKey ?? "") || !isText(q.explanation)) return null;
   }
-  return picked.map((q) => ({ ...q, type: "choice", topic: cleanTopic(q.topic, focus) }));
+  const good = picked.map(cleanChoice).filter((q) => q !== null);
+  return good.length ? good.map((q) => ({ ...q, type: "choice" as const, topic: cleanTopic(q.topic, focus) })) : null;
 }
 
 /** Ghi chú tới 20.000 ký tự: cần ngữ cảnh lớn hơn mặc định 4096 token của Ollama, nếu không JSON bị cắt. */
@@ -281,6 +285,8 @@ export async function generateQuiz(
   const seen = new Set([...(focus.avoid ?? []), ...(focus.missed ?? [])].map((q) => q.trim().toLowerCase()));
   // Đã đủ câu nhưng còn câu chưa dò thấy câu trích: chỉ gọi thêm một lượt, vì mỗi lượt có thể mất hơn 1 phút.
   let replaced = false;
+  // Có câu hỏng bị bỏ (lựa chọn trùng nhau...): thà trả quiz thiếu vài câu còn hơn báo lỗi hoặc giữ câu hỏng.
+  let droppedBad = false;
   // Thêm vài lượt dự phòng nếu AI trả câu trùng với lượt trước.
   const maxRounds = Math.ceil(count / QUIZ_BATCH) + 3;
   // Số lượt liên tiếp gần như không thêm được câu mới (AI đã hết ý để hỏi).
@@ -294,32 +300,41 @@ export async function generateQuiz(
       replaced = true;
     }
     const need = Math.min(QUIZ_BATCH, count - (have >= count ? questions.length : have));
+    // Lượt bù chỉ xin 1 câu thì AI hay hỏi lại đúng câu đã có, nên xin dư rồi lấy câu mới.
+    const ask = round === 0 ? need : Math.max(need, 3);
     const avoid = avoidText([...questions, ...unverified].map((q) => q.question), focus);
     const batch = await withRetry(
       () =>
         callOllama(
-          `Bạn tạo đúng ${need} câu hỏi trắc nghiệm từ ghi chú học tập. Chỉ dùng nội dung ghi chú. ` +
+          `Bạn tạo đúng ${ask} câu hỏi trắc nghiệm từ ghi chú học tập. Chỉ dùng nội dung ghi chú. ` +
             (focus.topics?.length ? "" : "Câu hỏi bao quát nhiều phần khác nhau của ghi chú. ") +
             QUOTE_FIRST_RULE +
             "rồi đặt câu hỏi mà câu đó trả lời được. " +
             topicRule(focus) +
             "Mỗi câu có đúng 4 lựa chọn với key A, B, C, D và chỉ đúng một lựa chọn đúng; correctKey là key của lựa chọn đó. " +
+            "Bốn lựa chọn phải khác nhau, text không ghi kèm chữ cái và không viết kiểu \"cả A và B\". " +
             "Không dùng câu hỏi phủ định dạng \"KHÔNG\" hay \"NOT\". " +
             "Phương án sai hợp lý nhưng rõ ràng sai. Không lộ đáp án trong câu hỏi, không trùng câu hỏi. " +
             "explanation dài 1-2 câu, giải thích bằng nội dung, không nhắc tới chữ cái A, B, C, D. " +
             languageRule(content),
           sections[round % sections.length] + avoid,
-          quizSchema(need, focus),
+          quizSchema(ask, focus),
           NOTE_CTX,
           QUIZ_TIMEOUT_MS,
         ),
-      (raw) => validateQuiz(raw, need, focus),
+      (raw) => validateQuiz(raw, ask, focus),
     ).catch((error) => {
       // Lượt gọi thêm bị lỗi thì vẫn trả quiz đang có.
       if (have >= count) return null;
+      // Lượt bù toàn câu hỏng: giữ các câu tốt đã có, cuối hàm sẽ xét còn đủ để trả về không.
+      if (have > 0 && error instanceof AiError && error.code === "AI_INVALID_OUTPUT") {
+        droppedBad = true;
+        return null;
+      }
       throw error;
     });
     if (!batch) break;
+    if (batch.length < ask) droppedBad = true;
     for (const q of batch) {
       const key = q.question.trim().toLowerCase();
       if (seen.has(key) || questions.length >= count) continue;
@@ -332,7 +347,8 @@ export async function generateQuiz(
     onProgress?.(Math.min(count, questions.length + unverified.length));
   }
   questions.push(...unverified.slice(0, count - questions.length));
-  if (questions.length < count && !(allowFewer && questions.length >= 5)) {
+  const enough = (allowFewer && questions.length >= 5) || (droppedBad && questions.length >= Math.ceil(count / 2));
+  if (questions.length < count && !enough) {
     throw new AiError("AI_INVALID_OUTPUT", "AI không tạo đủ câu hỏi khác nhau. Hãy giảm số câu hoặc thử lại.");
   }
   return { questions: questions.map(shuffleOptions), model: config.ollamaModel };
