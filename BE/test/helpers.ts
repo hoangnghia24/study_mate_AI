@@ -19,8 +19,12 @@ export const ollama = {
   embedded: 0,
   /** Câu trích AI đưa ra cho câu thứ i. null: chép đúng dòng đầu của ghi chú. */
   quote: null as null | ((i: number) => string),
+  /** Sửa câu trắc nghiệm thứ i mà AI giả trả về (để giả lập câu hỏng). */
+  editChoice: null as null | ((q: FakeChoice, i: number) => FakeChoice),
   beforeReply: null as null | (() => Promise<unknown>),
 };
+
+type FakeChoice = { question: string; options: { key: string; text: string }[]; correctKey: string; explanation: string };
 
 let questionCounter = 0;
 
@@ -36,13 +40,14 @@ function fakeQuestion(fields: Record<string, FakeSchema>, i: number) {
   if (fields.fact) return { fact, wrongVersion: fact.replace("hướng kết nối", "phi trạng thái") };
   if (fields.sentence) return { sentence: fact, answer: "hướng kết nối", alternatives: ["connection-oriented"] };
   if (!fields.options) return { question: `Vì sao có ý ${n}?`, answer: "Vì TCP cần thiết lập kết nối trước." };
-  return {
+  const choice = {
     question: ollama.mode === "repeat" ? `Câu ${n}?` : `Câu hỏi ${n}?`,
     // Lựa chọn đúng có chữ "Đúng" để test tìm được đáp án sau khi backend xáo thứ tự lựa chọn.
     options: ["A", "B", "C", "D"].map((key) => ({ key, text: key === "ABCD"[i % 4] ? `Đúng ${i}` : `Sai ${key}` })),
     correctKey: "ABCD"[i % 4],
     explanation: "Giải thích ngắn.",
   };
+  return ollama.editChoice?.(choice, i) ?? choice;
 }
 
 function fakeAnswer(format: { properties: Record<string, FakeSchema> }) {
