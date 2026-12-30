@@ -2,7 +2,8 @@ import { model, Schema } from "mongoose";
 import { searchText } from "../utils/noteContent.js";
 
 /** Tài liệu mà AI đã đọc để tạo ghi chú. `url` chỉ có với video YouTube và trang web. */
-export type NoteSource = { kind: "pdf" | "docx" | "pptx" | "xlsx" | "youtube" | "web"; name: string; url: string | null };
+export const SOURCE_KINDS = ["pdf", "docx", "pptx", "xlsx", "youtube", "web"] as const;
+export type NoteSource = { kind: (typeof SOURCE_KINDS)[number]; name: string; url: string | null };
 
 const noteSchema = new Schema(
   {
@@ -19,7 +20,7 @@ const noteSchema = new Schema(
     deletedAt: { type: Date, default: null, index: true },
     // true nếu ghi chú được AI tạo từ tài liệu (file, video YouTube, trang web).
     fromPdf: { type: Boolean, default: false },
-    // null nếu tự viết, hoặc nhập trước khi có trường này.
+    // null nếu tự viết, gộp từ nhiều tài liệu, hoặc nhập trước khi có trường này.
     source: {
       type: new Schema<NoteSource>({ kind: String, name: String, url: { type: String, default: null } }, { _id: false }),
       default: null,

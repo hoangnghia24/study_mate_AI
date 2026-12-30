@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, errorText, formatDateTime, Note } from "@/lib/api";
+import { api, ApiError, errorText, formatDateTime, Note, NoteSource, PdfImportJob } from "@/lib/api";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { htmlText, NOTE_TEXT_MAX, toHtml } from "@/lib/noteHtml";
+import { useImports } from "@/lib/useImports";
 import { useAuth } from "./AuthProvider";
 import { PdfImport } from "./PdfImport";
 import { RichEditor, RichEditorHandle } from "./RichEditor";
@@ -18,6 +19,8 @@ type Draft = {
   title: string;
   content: string;
   subjectId: string;
+  /** Tài liệu đã chèn vào ghi chú mới. */
+  sources?: NoteSource[];
   /** updatedAt của ghi chú lúc bắt đầu sửa, để phát hiện ghi chú đã được lưu ở nơi khác. */
   updatedAt?: string;
   savedAt: string;
@@ -53,10 +56,14 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
   const [content, setContent] = useState(initialContent);
   const [textLength, setTextLength] = useState(() => htmlText(initialContent).length);
   const editor = useRef<RichEditorHandle | null>(null);
+  const [editorReady, setEditorReady] = useState(false);
   const setEditor = useCallback((handle: RichEditorHandle | null) => {
     editor.current = handle;
+    setEditorReady(Boolean(handle));
   }, []);
   const [subjectId, setSubjectId] = useState(draft?.subjectId ?? note?.subjectId ?? "");
+  const [sources, setSources] = useState<NoteSource[]>(draft?.sources ?? []);
+  const imports = useImports(note?.id ?? null, editorReady, insertImport);
   const openedAt = draft ? draft.updatedAt : note?.updatedAt;
   const [conflict, setConflict] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
@@ -68,12 +75,12 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
 
   useEffect(() => {
     if (!changed) return clearDraft(draftKey);
-    if (saveDraft(draftKey, { title, content, subjectId, updatedAt: openedAt, savedAt: new Date().toISOString() } satisfies Draft)) return;
+    if (saveDraft(draftKey, { title, content, subjectId, sources, updatedAt: openedAt, savedAt: new Date().toISOString() } satisfies Draft)) return;
     // Trình duyệt không cho lưu nháp thì ít nhất hỏi lại trước khi đóng/tải lại trang.
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [changed, draftKey, title, content, subjectId, openedAt]);
+  }, [changed, draftKey, title, content, subjectId, sources, openedAt]);
 
   function validate(): Errors {
     const result: Errors = {};
@@ -90,15 +97,17 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
     const found = validate();
     setErrors(found);
     if (Object.keys(found).length) return;
+    if (imports.pending && !confirm(`AI chưa đọc xong ${imports.pending} tài liệu. Lưu bây giờ thì ghi chú không có nội dung của các tài liệu đó. Vẫn lưu?`)) return;
 
     setSaving(true);
     setConflict(false);
     try {
       const res = await api<Note>(note ? `/notes/${note.id}` : "/notes", {
         method: note ? "PUT" : "POST",
-        body: { title: title.trim(), content, subjectId, updatedAt: overwrite ? undefined : openedAt },
+        body: { title: title.trim(), content, subjectId, ...(note ? { updatedAt: overwrite ? undefined : openedAt } : { sources }) },
       });
       clearDraft(draftKey);
+      void imports.clear();
       toast(note ? "Đã lưu thay đổi." : "Đã tạo ghi chú.");
       router.push(`/notes/${res.data.id}`);
     } catch (e) {
@@ -108,14 +117,19 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
     }
   }
 
-  /** Chèn ý chính từ tài liệu (đã có tiêu đề, danh sách) vào cuối nội dung. */
-  function appendFromSource(extra: string) {
-    editor.current?.appendHtml(toHtml(extra));
+  /** Chèn ý chính của tài liệu vào cuối nội dung để người học sửa. Trả về false nếu trình soạn thảo chưa sẵn sàng. */
+  function insertImport(job: PdfImportJob) {
+    if (!editor.current || !job.content) return false;
+    editor.current.appendHtml(toHtml(job.content));
+    if (!note && job.title) setTitle((current) => (current.trim() ? current : job.title!));
+    if (job.source) setSources((list) => [...list, job.source!]);
+    toast(`Đã chèn ý chính của “${job.fileName}”. Bạn sửa lại rồi bấm “Lưu ghi chú”.`);
+    return true;
   }
 
   return (
     <>
-    {note && <PdfImport onExtracted={appendFromSource} />}
+    <PdfImport imports={imports} />
     {draft && (
       <p className="mb-4 rounded-lg bg-primary-soft px-3 py-2 text-sm">
         Đã khôi phục bản nháp chưa lưu lúc {formatDateTime(draft.savedAt)}.{" "}
@@ -160,7 +174,7 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
           }}
         />
         <div className="mt-1 flex justify-between text-xs">
-          <span className="text-danger">{errors.content}</span>
+          <span className="text-danger">{errors.content ?? (textLength > NOTE_TEXT_MAX && "Nội dung vượt 20.000 ký tự, hãy xóa bớt hoặc tách thành nhiều ghi chú rồi mới lưu được.")}</span>
           <span className={textLength > NOTE_TEXT_MAX ? "font-semibold text-danger" : "text-muted"}>{textLength.toLocaleString("vi-VN")} / 20.000 ký tự</span>
         </div>
       </div>
@@ -175,13 +189,16 @@ function NoteFormFields({ note, draftKey, onDiscard }: { note?: Note; draftKey: 
         </div>
       )}
       <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+        {imports.pending > 0 && <span className="text-xs font-semibold text-primary">⏳ Còn {imports.pending} tài liệu AI đang đọc</span>}
         {changed && <span className="mr-auto text-xs text-muted">Bản nháp tự lưu trên trình duyệt này.</span>}
         <Link
           href={note ? `/notes/${note.id}` : "/notes"}
           onNavigate={(event) => {
-            if (!changed) return;
-            if (confirm("Bỏ nội dung đang soạn?")) clearDraft(draftKey);
-            else event.preventDefault();
+            if (changed || imports.pending) {
+              if (!confirm(imports.pending ? "Bỏ nội dung đang soạn và các tài liệu AI đang đọc?" : "Bỏ nội dung đang soạn?")) return event.preventDefault();
+              clearDraft(draftKey);
+            }
+            void imports.clear();
           }}
           className="btn-outline"
         >

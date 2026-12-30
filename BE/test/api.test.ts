@@ -350,6 +350,63 @@ describe("Nhập PDF nặng", () => {
     assert.equal(await total(), before);
   });
 
+  test("chèn nhiều tài liệu một lượt, xem lại rồi mới lưu: ghi chú giữ nguồn tài liệu", async () => {
+    resetAiRateLimit();
+    const send = (name: string) =>
+      user.post(`${V}/notes/import-pdf`).field("mode", "extract").attach("file", makePdf(2), { filename: name, contentType: "application/pdf" });
+    const ids = [];
+    for (const name of ["mot.pdf", "hai.pdf", "ba.pdf", "bon.pdf", "nam.pdf"]) {
+      const res = await send(name);
+      assert.equal(res.status, 202, name);
+      ids.push(res.body.data.id);
+    }
+    const done = [];
+    for (const id of ids) done.push(await waitForJob(id));
+    assert.ok(done.every((job) => job.status === "done" && job.noteId === null && job.title === "Tài liệu thử"));
+    assert.deepEqual(done[1].source, { kind: "pdf", name: "hai.pdf", url: null });
+    const listed = (await user.get(`${V}/jobs`)).body.data.find((job: { id: string }) => job.id === ids[0]);
+    assert.equal(listed.mode, "extract");
+    assert.equal(listed.targetNoteId, null);
+
+    const save = async (sources: unknown) =>
+      (await user.post(`${V}/notes`).send({ title: "Đã sửa", content: "<p>Nội dung người học đã sửa.</p>", subjectId, sources })).body.data;
+    const one = await save([done[0].source]);
+    assert.equal(one.content, "<p>Nội dung người học đã sửa.</p>");
+    assert.equal(one.fromPdf, true);
+    assert.deepEqual(one.source, { kind: "pdf", name: "mot.pdf", url: null });
+    const many = await save(done.map((job) => job.source));
+    assert.equal(many.fromPdf, true);
+    assert.equal(many.source, null);
+    const forged = await save([{ kind: "exe", name: "x" }, null, { kind: "web", name: "Trang", url: "javascript:alert(1)" }]);
+    assert.deepEqual(forged.source, { kind: "web", name: "Trang", url: null });
+    assert.equal((await save(undefined)).fromPdf, false);
+  });
+
+  test("bỏ tài liệu đang đọc hoặc đang chờ: AI dừng, tài liệu sau vẫn chạy", async () => {
+    resetAiRateLimit();
+    const send = async (pages: number, name: string) =>
+      (await user.post(`${V}/notes/import-pdf`).field("mode", "extract").attach("file", makePdf(pages), { filename: name, contentType: "application/pdf" })).body.data.id;
+    // Bỏ file thứ nhất đúng lúc AI đang trả lời, bỏ file thứ hai khi còn đang chờ.
+    let first = "";
+    let second = "";
+    const removed = new Promise<void>((resolve) => {
+      ollama.beforeReply = async () => {
+        while (!second) await new Promise((r) => setTimeout(r, 10));
+        assert.equal((await user.delete(`${V}/jobs/${first}`)).status, 204);
+        assert.equal((await user.delete(`${V}/jobs/${second}`)).status, 204);
+        resolve();
+      };
+    });
+    first = await send(60, "bo-1.pdf");
+    second = await send(2, "bo-2.pdf");
+    const third = await send(2, "giu.pdf");
+    await removed;
+    const calls = ollama.calls.length;
+    assert.equal((await waitForJob(third)).status, "done");
+    assert.equal((await user.get(`${V}/notes/import-pdf/${first}`)).status, 404);
+    assert.equal(ollama.calls.length - calls, 1, "chỉ còn file thứ ba được gửi cho AI");
+  });
+
   test("job không tồn tại trả 404", async () => {
     const res = await user.get(`${V}/notes/import-pdf/khong-co`);
     assert.equal(res.status, 404);
