@@ -386,17 +386,17 @@ describe("Nhập PDF nặng", () => {
     resetAiRateLimit();
     const send = async (pages: number, name: string) =>
       (await user.post(`${V}/notes/import-pdf`).field("mode", "extract").attach("file", makePdf(pages), { filename: name, contentType: "application/pdf" })).body.data.id;
-    // Bỏ file thứ nhất đúng lúc AI đang trả lời, bỏ file thứ hai khi còn đang chờ.
+    // Lúc AI đang trả lời cho file thứ nhất: bỏ file thứ hai (đang chờ) rồi bỏ file thứ nhất.
     let first = "";
     let second = "";
     let calls = 0;
     const removed = new Promise<void>((resolve) => {
       ollama.beforeReply = async () => {
         while (!second) await new Promise((r) => setTimeout(r, 10));
-        // Đếm trước khi bỏ, vì file thứ ba tới lượt ngay khi hai file kia bị bỏ.
+        // Bỏ file đang chờ trước: bỏ file đang đọc thì file kế tiếp tới lượt ngay. Cũng vì vậy nên đếm trước khi bỏ.
         calls = ollama.calls.length;
-        assert.equal((await user.delete(`${V}/jobs/${first}`)).status, 204);
         assert.equal((await user.delete(`${V}/jobs/${second}`)).status, 204);
+        assert.equal((await user.delete(`${V}/jobs/${first}`)).status, 204);
         resolve();
       };
     });
