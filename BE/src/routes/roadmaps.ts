@@ -4,7 +4,7 @@ import { config } from "../config.js";
 import { Note } from "../models/Note.js";
 import { Roadmap, type RoadmapDoc } from "../models/Roadmap.js";
 import { daysBetween, isDate, PLAN_MAX_DAYS, studyDays } from "../roadmap/plan.js";
-import { applyPlan, getRoadmapJob, splitParts, startExploreJob, startRoadmapJob } from "../roadmap/roadmapJob.js";
+import { applyPlan, getRoadmapJob, roadmapsOf, splitParts, startExploreJob, startRoadmapJob } from "../roadmap/roadmapJob.js";
 import { searchProvider } from "../sources/webSearch.js";
 import { ApiError, assertObjectId, jobNotFound, notFound, validationError } from "../utils/http.js";
 import { noteText } from "../utils/noteContent.js";
@@ -122,7 +122,8 @@ function readExam(body: Record<string, unknown>, errors: Record<string, string>)
 /* ---------- Danh sách, tạo lộ trình ---------- */
 
 roadmapsRouter.get("/", async (req, res) => {
-  res.json({ data: (await visibleRoadmaps(req.user!._id)).map(summaryJson) });
+  // noteIds để giao diện báo trước khi lập lại từ cùng bộ ghi chú.
+  res.json({ data: (await visibleRoadmaps(req.user!._id)).map((r) => ({ ...summaryJson(r), noteIds: r.notes.map(String) })) });
 });
 
 /** Ghi chú chọn được khi lập lộ trình, kèm số phần AI phải đọc. */
@@ -154,7 +155,10 @@ roadmapsRouter.get("/today", async (req, res) => {
   res.json({ data });
 });
 
-/** Lập lộ trình: {noteIds, title?, examDate?, weekdays?}. Chạy nền, trả 202 kèm job. */
+/**
+ * Lập lộ trình: {noteIds, title?, examDate?, weekdays?}. Chạy nền, trả 202 kèm job.
+ * Đã có lộ trình từ đúng bộ ghi chú đó thì bản mới thay bản cũ; bỏ trống tên, ngày thi thì giữ như cũ.
+ */
 roadmapsRouter.post("/", aiRateLimit, async (req, res) => {
   const me = req.user!._id;
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -179,7 +183,8 @@ roadmapsRouter.post("/", aiRateLimit, async (req, res) => {
   if (notes.reduce((sum, n) => sum + splitParts(n.text).length, 0) > config.roadmapMaxParts) {
     throw validationError({ noteIds: "Các ghi chú đã chọn quá dài để lập trong một lần. Hãy bỏ bớt ghi chú và lập thành nhiều lộ trình." });
   }
-  const job = startRoadmapJob({ ownerId: String(me), title: title || notes[0].title, notes, exam });
+  const old = await roadmapsOf(String(me), notes.map((n) => n.id));
+  const job = startRoadmapJob({ ownerId: String(me), title: title || old[0]?.title || notes[0].title, notes, exam });
   res.status(202).json({ data: job });
 });
 

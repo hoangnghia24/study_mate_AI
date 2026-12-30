@@ -166,6 +166,44 @@ describe("Lập lộ trình", () => {
     assert.ok(topics.findIndex((t) => t.points.some((p) => p.startsWith("Go-Back-N"))) > topics.findIndex((t) => t.points.some((p) => p.startsWith("Giao thức TCP"))));
   });
 
+  test("lập lại từ cùng bộ ghi chú: thay lộ trình cũ dù tên khác, giữ ngày thi và chủ đề đã học", async () => {
+    const [a, b] = [await newNote("Lặp A"), await newNote("Lặp B")];
+    const examDate = addDays(dayKey(new Date()), 10);
+    const first = await create({ noteIds: [a, b], title: "Tên cũ", examDate, weekdays: [1, 2, 3, 4, 5] });
+    const other = await create({ noteIds: [a], title: "Chỉ A" });
+    // Model giả đặt tên chủ đề theo số lượt gọi: đổi tên để lần sau trùng đúng một chủ đề đã học.
+    const doc = (await Roadmap.findById(first.id))!;
+    const topics = doc.stages.flatMap((s) => [...s.topics]);
+    topics[0].title = `CHỦ ĐỀ ${ollama.calls.length + 1}A`;
+    topics[0].doneAt = topics[1].doneAt = new Date();
+    await doc.save();
+
+    const second = await create({ noteIds: [a, b, a], title: "Tên mới" });
+    assert.equal(second.title, "Tên mới");
+    assert.deepEqual(allTopics(second).map((t) => t.done), [true, false, false, false]);
+    assert.deepEqual([second.plan.examDate, second.plan.weekdays], [examDate, [1, 2, 3, 4, 5]]);
+    assert.equal(await Roadmap.findById(first.id), null);
+    const third = await create({ noteIds: [b, a] });
+    assert.equal(third.title, "Tên mới");
+    const list = (await api.get(`${V}/roadmaps`).set(ha)).body.data as { id: string; noteIds: string[] }[];
+    assert.deepEqual(list.filter((r) => r.noteIds.includes(a)).map((r) => r.id), [third.id, other.id]);
+  });
+
+  test("lập lại mà AI lỗi thì lộ trình cũ còn nguyên; người khác lập từ cùng ghi chú không bị ảnh hưởng", async () => {
+    const id = await newNote("Lập lại lỗi");
+    const old = await create({ noteIds: [id] });
+    const namId = (await api.get(`${V}/auth/me`).set(nam)).body.data.id;
+    const his = await Roadmap.create({ owner: namId, title: "Của Nam", notes: [id], stages: [] });
+    ollama.mode = "invalid";
+    const res = await api.post(`${V}/roadmaps`).set(ha).send({ noteIds: [id] });
+    assert.equal((await finish(res.body.data.id)).status, "failed");
+    assert.equal((await get(old.id)).id, old.id);
+    ollama.mode = "ok";
+    await create({ noteIds: [id] });
+    assert.equal(await Roadmap.findById(old.id), null);
+    assert.ok(await Roadmap.findById(his._id));
+  });
+
   test("đánh dấu chủ đề đã học và bỏ đánh dấu", async () => {
     const roadmap = await create({ noteIds: [await newNote("Đánh dấu")] });
     assert.equal(roadmap.title, "Đánh dấu");
