@@ -4,7 +4,7 @@ import { type InferSchemaType, model, Schema } from "mongoose";
 const topicSchema = new Schema({
   title: { type: String, required: true },
   points: [String],
-  // Từ khóa để tìm trên mạng (chỉ từ khóa được gửi đi, không gửi nội dung ghi chú).
+  // Từ khóa để tìm trên mạng (chỉ từ khóa, tên chặng và tên chủ đề được gửi đi, không gửi nội dung ghi chú).
   keyword: { type: String, default: "" },
   keywordEn: { type: String, default: "" },
   note: { type: Schema.Types.ObjectId, ref: "Note", required: true },

@@ -32,7 +32,7 @@ export function splitChunks(text: string, size = CHUNK_CHARS) {
   return chunks;
 }
 
-function cosine(a: number[], b: number[]) {
+export function cosine(a: number[], b: number[]) {
   let dot = 0, lengthA = 0, lengthB = 0;
   for (let i = 0; i < a.length; i++) {
     dot += a[i] * b[i];

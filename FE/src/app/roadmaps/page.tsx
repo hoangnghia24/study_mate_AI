@@ -6,7 +6,7 @@ import { FormEvent, Suspense, useEffect, useState } from "react";
 import { ExamDateFields } from "@/components/ExamDateFields";
 import { useJobs } from "@/components/JobsProvider";
 import { useSubjects } from "@/components/SubjectsProvider";
-import { api, ApiError, errorText, formatDate, RoadmapSource, RoadmapSummary } from "@/lib/api";
+import { api, ApiError, errorText, formatDate, RoadmapListItem, RoadmapSource } from "@/lib/api";
 import { ALL_WEEKDAYS, daysLeftText } from "@/lib/plan";
 import { useRoadmapJob } from "@/lib/useRoadmapJob";
 
@@ -19,7 +19,7 @@ function Roadmaps() {
   const { findSubject } = useSubjects();
   const { doneCount } = useJobs();
   const { job, run } = useRoadmapJob();
-  const [roadmaps, setRoadmaps] = useState<RoadmapSummary[]>([]);
+  const [roadmaps, setRoadmaps] = useState<RoadmapListItem[]>([]);
   const [sources, setSources] = useState<RoadmapSource[] | null>(null);
   const [limits, setLimits] = useState<Limits>({ maxNotes: 20, maxParts: 20 });
   // Mở từ trang ghi chú thì chọn sẵn ghi chú đó.
@@ -38,7 +38,7 @@ function Roadmaps() {
       .catch((e) => setError(errorText(e)));
   }, []);
   useEffect(() => {
-    api<RoadmapSummary[]>("/roadmaps").then((res) => setRoadmaps(res.data)).catch(() => {});
+    api<RoadmapListItem[]>("/roadmaps").then((res) => setRoadmaps(res.data)).catch(() => {});
   }, [doneCount]);
 
   // Ghi chú có thể đã bị xóa hoặc quá ngắn (mở từ link cũ).
@@ -46,6 +46,9 @@ function Roadmaps() {
   const parts = chosen.reduce((sum, s) => sum + s.parts, 0);
   const tooLong = parts > limits.maxParts;
   const tooMany = chosen.length > limits.maxNotes;
+
+  // Lập lại từ đúng bộ ghi chú của lộ trình đã có thì máy chủ thay lộ trình đó.
+  const replaced = roadmaps.filter((r) => r.noteIds.length === chosen.length && chosen.every((s) => r.noteIds.includes(s.noteId)));
 
   // Gom ghi chú theo môn để dễ chọn.
   const groups = new Map<string, { name: string; notes: RoadmapSource[] }>();
@@ -131,12 +134,18 @@ function Roadmaps() {
             <div>
               <h3 className="mb-2 text-sm font-semibold">2. Tên và ngày thi</h3>
               <label className="mb-4 block text-sm">
-                Tên lộ trình (để trống thì lấy tên ghi chú đầu tiên)
+                Tên lộ trình ({replaced.length ? "để trống thì giữ tên cũ" : "để trống thì lấy tên ghi chú đầu tiên"})
                 <input className="input mt-1" value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} placeholder="Ví dụ: Ôn cuối kỳ Mạng máy tính" />
               </label>
               <ExamDateFields {...exam} onChange={setExam} optional />
             </div>
           </fieldset>
+          {replaced.length > 0 && !busy && (
+            <p className="text-sm text-warning wrap-anywhere">
+              Các ghi chú này đã có lộ trình {replaced.map((r) => `“${r.title}”`).join(", ")}. Lộ trình mới sẽ thay lộ trình cũ:
+              phần tìm hiểu thêm trên mạng phải tìm lại, chủ đề đã học chỉ được giữ nếu tên không đổi. Để trống ngày thi thì giữ ngày thi cũ.
+            </p>
+          )}
           {tooLong && <p className="text-sm text-warning">Các ghi chú đã chọn quá dài để lập trong một lần. Hãy bỏ bớt ghi chú và lập thành nhiều lộ trình.</p>}
           {tooMany && <p className="text-sm text-warning">Mỗi lộ trình có tối đa {limits.maxNotes} ghi chú.</p>}
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
@@ -148,7 +157,7 @@ function Roadmaps() {
               <p className="mt-1 text-sm text-muted">{job.message} Bạn có thể sang trang khác, khi xong sẽ có thông báo.</p>
             </div>
           )}
-          <button className="btn-ai" disabled={busy || !chosen.length || tooLong || tooMany}>{busy ? "AI đang lập lộ trình..." : "✨ Lập lộ trình"}</button>
+          <button className="btn-ai" disabled={busy || !chosen.length || tooLong || tooMany}>{busy ? "AI đang lập lộ trình..." : replaced.length ? "✨ Lập lại, thay lộ trình cũ" : "✨ Lập lộ trình"}</button>
         </form>
       )}
       {error && !sources && <p className="card p-6 text-danger">{error}</p>}

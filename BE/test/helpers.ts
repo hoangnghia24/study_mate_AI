@@ -17,6 +17,8 @@ export const ollama = {
   vision: false,
   /** Số đoạn đã được tạo vector. */
   embedded: 0,
+  /** Máy chưa tải model embedding. */
+  noEmbedding: false,
   /** Câu trích AI đưa ra cho câu thứ i. null: chép đúng dòng đầu của ghi chú. */
   quote: null as null | ((i: number) => string),
   /** Sửa câu trắc nghiệm thứ i mà AI giả trả về (để giả lập câu hỏng). */
@@ -93,6 +95,9 @@ function fakeAnswer(format: { properties: Record<string, FakeSchema> }) {
     const numbers = Array.from({ length: count - 1 }, (_, i) => i + 1);
     return { stages: [{ title: "Nền tảng", goal: "Nắm khái niệm.", topics: numbers.slice(0, 2) }, { title: "Nâng cao", goal: "Vận dụng.", topics: [1, 99, ...numbers.slice(2)] }] };
   }
+  if (props.terms) {
+    return { terms: Array.from({ length: props.terms.minItems ?? 1 }, (_, i) => ({ term: `thuật ngữ ${i + 1}`, termEn: `term ${i + 1}` })) };
+  }
   if (props.relevant) {
     return ollama.calls.at(-1)?.content.includes("LẠC ĐỀ") ? { relevant: false, points: [] } : { relevant: true, points: ["Ví dụ thực tế từ trang web."] };
   }
@@ -124,6 +129,11 @@ function startMockOllama(): Promise<http.Server> {
       }
       // Vector giả: đếm số lần xuất hiện của vài từ khóa, đủ để tìm được ghi chú có từ trong câu hỏi.
       if (req.url === "/api/embed") {
+        if (ollama.noEmbedding) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: "model not found" }));
+          return;
+        }
         ollama.embedded += request.input.length;
         const words = ["tcp", "http", "chuỗi", "cây"];
         res.end(JSON.stringify({ embeddings: request.input.map((t: string) => [0.01, ...words.map((w) => t.toLowerCase().split(w).length - 1)]) }));

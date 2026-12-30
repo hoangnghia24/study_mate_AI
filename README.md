@@ -64,11 +64,15 @@ Mở http://localhost:3000. REST API mặc định chạy ở http://localhost:4
 
 Mục **🗺 Lộ trình ôn** (hoặc nút ở trang ghi chú): chọn một hay nhiều ghi chú, AI chia nội dung thành các chặng, mỗi chặng gồm
 các chủ đề kèm ý chính và link về ghi chú gốc. Đánh dấu từng chủ đề khi học xong. Tài liệu PDF, Word, trang web... thì nhập thành ghi chú trước.
+Mỗi bộ ghi chú chỉ có một lộ trình: lập lại từ đúng các ghi chú đó thì bản mới thay bản cũ, dù đặt tên khác. Tên và ngày thi bỏ trống thì giữ như cũ,
+chủ đề đã học được giữ nếu tên không đổi.
 
 - **AI chỉ làm từng việc nhỏ** để model cỡ 3B cũng chạy được: đọc từng phần ~6.000 ký tự, gom chủ đề thành chặng, tóm tắt từng trang web.
   Kết quả AI luôn được mã kiểm tra lại (bỏ ý lặp, đoạn nào bị đọc sót thì cho AI đọc lại). Thứ tự học theo thứ tự tài liệu.
-- **🌐 Tìm hiểu thêm trên mạng**: chỉ chạy khi bấm ở một chặng, kết quả được lưu lại. Mã tìm trang theo từ khóa, AI tóm tắt riêng từng trang nên
-  mỗi ý luôn đi kèm đúng link gốc, và tách riêng với nội dung tài liệu. Chỉ từ khóa được gửi ra ngoài, không gửi nội dung ghi chú.
+- **🌐 Tìm hiểu thêm trên mạng**: chỉ chạy khi bấm ở một chặng, kết quả được lưu lại. AI đặt từ khóa theo lĩnh vực của chặng,
+  mã tìm trang rồi xếp hạng bằng model embedding (`qwen3-embedding:0.6b`, so nghĩa phần mở đầu của trang với chủ đề) để bỏ trang chỉ trùng chữ;
+  chưa tải model này thì chỉ so tên trang, dễ lạc đề hơn. AI tóm tắt riêng từng trang nên mỗi ý luôn đi kèm đúng link gốc, và tách riêng với nội dung
+  tài liệu. Chỉ từ khóa, tên chặng và tên chủ đề được gửi ra ngoài, không gửi nội dung ghi chú.
 - **📅 Lịch ôn theo ngày thi**: đặt ngày thi và các ngày học trong tuần, chủ đề chưa học được chia đều; mỗi chặng ôn lại sau khoảng 2 và 7 ngày;
   khoảng 1/5 số ngày cuối (tối đa 7 ngày) để thi thử, ôn câu sai và thẻ. Lịch do mã tính, không hỏi AI. Trễ việc thì bấm **Xếp lại từ hôm nay**.
   Trang Tổng quan nhắc việc của hôm nay.
@@ -228,7 +232,7 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET, POST, DELETE | `/subjects/:id/questions` | Lịch sử / hỏi AI trên cả môn, trả kèm `sources` và `quotes` / xóa lịch sử |
 | GET, POST | `/exams` | Các bài thi thử / tạo bài `{noteIds, count, minutes}`; `GET /exams/sources` liệt kê ghi chú có câu hỏi |
 | GET, DELETE | `/exams/:id` | Xem / xóa bài thi; `POST /exams/:id/submit` nộp `{answers: {questionId: key hoặc chữ đã gõ}}` |
-| GET, POST | `/roadmaps` | Các lộ trình ôn / lập lộ trình `{noteIds, title?, examDate?, weekdays?}`, trả 202 kèm job; `GET /roadmaps/sources` liệt kê ghi chú chọn được |
+| GET, POST | `/roadmaps` | Các lộ trình ôn / lập lộ trình `{noteIds, title?, examDate?, weekdays?}` (thay lộ trình cũ của cùng bộ ghi chú), trả 202 kèm job; `GET /roadmaps/sources` liệt kê ghi chú chọn được |
 | GET | `/roadmaps/jobs/:jobId` | Tiến độ lập lộ trình hoặc tìm hiểu thêm (`roadmapId` khi xong) |
 | GET | `/roadmaps/today` | Việc ôn hôm nay và số việc bị trễ của các lộ trình có ngày thi |
 | GET, DELETE | `/roadmaps/:id` | Xem / xóa lộ trình |
@@ -300,7 +304,7 @@ Rời trang thì AI vẫn đọc; mở lại từ nút việc nền trong vòng 
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 281 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lọc câu hỏi AI tạo hỏng, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
+cd BE && npm test        # 285 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lọc câu hỏi AI tạo hỏng, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

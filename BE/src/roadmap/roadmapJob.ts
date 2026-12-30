@@ -117,6 +117,12 @@ export async function readPart(noteTitle: string, text: string) {
 
 type Draft = TopicDraft & { note: string; minutes: number };
 
+/** Các lộ trình đã lập từ đúng bộ ghi chú này (không kể thứ tự), mới nhất trước. */
+export const roadmapsOf = (ownerId: string, noteIds: string[]) =>
+  Roadmap.find({ owner: ownerId, notes: { $size: noteIds.length, $all: noteIds } }).sort({ createdAt: -1 });
+
+const topicKey = (topic: { note: unknown; title: string }) => `${String(topic.note)} ${topic.title.trim().toLowerCase()}`;
+
 export const startRoadmapJob = (input: RoadmapInput) =>
   startJob(input.ownerId, { kind: "roadmap", title: input.title, message: "AI đang đọc tài liệu..." }, async (step) => {
     const parts = input.notes.flatMap((note) => splitParts(note.text).map((text) => ({ note, text })));
@@ -143,15 +149,22 @@ export const startRoadmapJob = (input: RoadmapInput) =>
     // AI chạy lâu: ghi chú có thể đã bị xóa trong lúc chờ.
     const left = await Note.find({ _id: { $in: input.notes.map((n) => n.id) } }, { _id: 1 }).lean();
     if (!left.length) throw new ApiError(404, "NOTE_DELETED", "Ghi chú đã bị xóa trong lúc AI đang xử lý.");
+    // Cùng bộ ghi chú thì lộ trình mới thay lộ trình cũ. Đọc lúc này để giữ cả chủ đề vừa được đánh dấu trong lúc AI chạy.
+    const old = await roadmapsOf(input.ownerId, input.notes.map((n) => n.id));
+    const learned = new Map(old.flatMap((r) => r.stages.flatMap((s) => s.topics.flatMap((t) => (t.doneAt ? [[topicKey(t), t.doneAt] as const] : [])))));
     const roadmap = new Roadmap({
       owner: input.ownerId,
       title: input.title,
       notes: left.map((n) => n._id),
-      stages: stages.map((s) => ({ ...s, topics: s.topics.map((n) => list[n]) })),
+      stages: stages.map((s) => ({ ...s, topics: s.topics.map((n) => ({ ...list[n], doneAt: learned.get(topicKey(list[n])) ?? null })) })),
       model: config.ollamaModel,
     });
-    if (input.exam) applyPlan(roadmap, input.exam.examDate, input.exam.weekdays);
+    // Không chọn ngày thi mới thì giữ ngày thi cũ, nếu chưa qua.
+    const exam = input.exam ?? old.find((r) => r.plan)?.plan;
+    if (exam) applyPlan(roadmap, exam.examDate, [...exam.weekdays]);
     await roadmap.save();
+    // Xóa sau khi lưu xong: AI lỗi giữa chừng thì lộ trình cũ vẫn còn.
+    await Roadmap.deleteMany({ _id: { $in: old.map((r) => r._id) } });
     return { roadmapId: String(roadmap._id), message: `Đã lập xong ${stages.length} chặng, ${list.length} chủ đề.` };
   });
 

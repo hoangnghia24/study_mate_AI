@@ -193,6 +193,9 @@ export type RoadmapSummary = {
   daysLeft: number | null;
 };
 
+/** Một dòng trong danh sách lộ trình, kèm các ghi chú gốc. */
+export type RoadmapListItem = RoadmapSummary & { noteIds: string[] };
+
 export type RoadmapTopic = {
   id: string;
   title: string;

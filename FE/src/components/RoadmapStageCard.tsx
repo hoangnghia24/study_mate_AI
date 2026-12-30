@@ -97,7 +97,7 @@ export function RoadmapStageCard({ roadmap, stage, number, onChange, onError }: 
             </div>
             {!stage.web && (
               <p className="mt-1 text-xs text-muted">
-                AI tìm trang liên quan qua {roadmap.searchProvider} và tóm tắt phần giúp bạn hiểu sâu hơn. Chỉ từ khóa được gửi đi, không gửi nội dung ghi chú.
+                AI tìm trang liên quan qua {roadmap.searchProvider} và tóm tắt phần giúp bạn hiểu sâu hơn. Chỉ từ khóa và tên chặng, tên chủ đề được gửi đi, không gửi nội dung ghi chú.
               </p>
             )}
             {stage.web?.sources.length === 0 && <p className="mt-2 text-xs text-muted">Không tìm thấy trang nào phù hợp với chặng này.</p>}
