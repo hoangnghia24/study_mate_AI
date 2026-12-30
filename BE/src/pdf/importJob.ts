@@ -8,13 +8,14 @@
  *   đủ cho PDF 100–200 trang); sách dài hơn thì AI đọc 40 phần rải đều.
  * - AI rút ý chính từng phần (map). Nhiều phần thì gộp vài phần liền nhau thành ý chính của từng chương,
  *   rồi gộp các chương thành ý chính chung (reduce 2 tầng), để mỗi lần gọi AI không quá dài.
- * - Mỗi lúc chỉ xử lý 1 tài liệu để không làm quá tải laptop chạy Ollama; các tài liệu khác xếp hàng chờ.
+ * - Mỗi tài liệu chiếm một lượt trong hàng đợi AI chung (ai/queue.ts), nên không làm quá tải laptop chạy Ollama.
  */
 import { randomUUID } from "node:crypto";
 import { escapeHtml, NOTE_TEXT_MAX, noteText, pointHtml } from "../utils/noteContent.js";
 import { readFile, rm } from "node:fs/promises";
 import { PDFParse } from "pdf-parse";
 import { AiError, canReadImages, extractKeyPoints, extractPartPoints, mergeKeyPoints, mergeSectionPoints, readImageText } from "../ai/index.js";
+import { assertQueueRoom, assertTurnActive, cancelTurn, inAiTurn, withQueue } from "../ai/queue.js";
 import { config } from "../config.js";
 import { Note, type NoteSource } from "../models/Note.js";
 import { Subject } from "../models/Subject.js";
@@ -29,8 +30,6 @@ export const PART_CHARS = 12000;
 const MAX_SECTIONS = 8;
 /** Số trang trích chữ mỗi lần, sau đó nhường event loop. */
 const PAGES_PER_BATCH = 10;
-/** Số job tối đa đang chạy + đang chờ. */
-const MAX_JOBS_IN_QUEUE = 10;
 /** Giữ trạng thái job trong bộ nhớ 60 phút để frontend hỏi lại. */
 const JOB_TTL_MS = 60 * 60_000;
 const NOTE_MAX_CHARS = NOTE_TEXT_MAX;
@@ -234,34 +233,32 @@ export type LinkSource = { kind: "youtube"; videoId: string; url: URL } | { kind
 const jobs = new Map<string, ImportJob>();
 /** jobId → id người tải file (người khác không xem được tiến độ). */
 const jobOwners = new Map<string, string>();
-let queue: Promise<void> = Promise.resolve();
-let jobsInQueue = 0;
 
 export function getImportJob(id: string, ownerId: string) {
-  return jobOwners.get(id) === ownerId ? (jobs.get(id) ?? null) : null;
+  const job = jobOwners.get(id) === ownerId ? jobs.get(id) : null;
+  return job ? withQueue(job) : null;
 }
 
-export const listImportJobs = (ownerId: string) => [...jobs.values()].filter((job) => jobOwners.get(job.id) === ownerId);
+export const listImportJobs = (ownerId: string) => [...jobs.values()].filter((job) => jobOwners.get(job.id) === ownerId).map(withQueue);
 
-/** Bỏ một tài liệu khỏi danh sách. Đang chờ hoặc đang đọc thì dừng ở bước kế tiếp (xem `update`). */
+/** Bỏ một tài liệu khỏi danh sách. Đang chờ hoặc đang đọc thì dừng luôn. */
 export function removeImportJob(id: string, ownerId: string) {
   if (jobOwners.get(id) === ownerId) {
     jobs.delete(id);
     jobOwners.delete(id);
+    cancelTurn(id);
   }
 }
 
 /** Đưa file vào hàng đợi, trả về job ngay để frontend theo dõi tiến độ. */
 export function startImportJob(input: ImportInput): ImportJob {
-  if (jobsInQueue >= MAX_JOBS_IN_QUEUE) {
-    throw new ApiError(429, "PDF_BUSY", "Máy chủ đang xử lý nhiều tài liệu, hãy thử lại sau ít phút.");
-  }
+  assertQueueRoom(input.ownerId);
   const job: ImportJob = {
     id: randomUUID(),
     // Link thì chưa biết tiêu đề, tạm hiện địa chỉ cho tới khi tải xong.
     fileName: "fileName" in input.source ? input.source.fileName : input.source.url.href,
     status: "queued",
-    message: jobsInQueue ? "Đang chờ tài liệu trước xử lý xong..." : "Chuẩn bị đọc tài liệu...",
+    message: "Chuẩn bị đọc tài liệu...",
     progress: 0,
     noteId: null,
     mode: input.subjectId ? "create" : "extract",
@@ -274,20 +271,12 @@ export function startImportJob(input: ImportInput): ImportJob {
   };
   jobs.set(job.id, job);
   jobOwners.set(job.id, input.ownerId);
-  jobsInQueue++;
-  queue = queue.then(() => runJob(job, input));
-  return job;
-}
-
-/** Người dùng đã bỏ tài liệu này trong lúc AI đang đọc. */
-class ImportCancelled extends Error {}
-
-function assertNotCancelled(job: ImportJob) {
-  if (!jobs.has(job.id)) throw new ImportCancelled();
+  void runJob(job, input);
+  return withQueue(job);
 }
 
 function update(job: ImportJob, status: JobStatus, message: string, progress: number) {
-  assertNotCancelled(job);
+  assertTurnActive();
   Object.assign(job, { status, message, progress: Math.round(progress) });
 }
 
@@ -343,72 +332,14 @@ async function readDocument(job: ImportJob, input: FileSource): Promise<PdfText>
   return scanned;
 }
 
+/** Chờ tới lượt rồi đọc tài liệu; xong, lỗi hay bị bỏ thì đều dọn file tạm. */
 async function runJob(job: ImportJob, input: ImportInput) {
-  const startedAt = Date.now();
   const { source } = input;
   try {
-    assertNotCancelled(job);
-    const { doc: pdf, origin } = await readSource(job, source);
-
-    const { parts } = pdf;
-    let result: { title: string; points: string[]; model: string };
-    let sections: Section[] = [];
-    if (parts.length === 1) {
-      update(job, "analyzing", "AI đang đọc tài liệu...", 25);
-      result = await extractKeyPoints(parts[0].text);
-    } else {
-      // Tổng số lần gọi AI, để tính phần trăm tiến độ.
-      const groupSize = parts.length > MAX_SECTIONS ? Math.ceil(parts.length / MAX_SECTIONS) : 1;
-      const partGroups = groupsOf(parts.map((_, i) => i), groupSize);
-      const totalCalls = parts.length + (groupSize > 1 ? partGroups.length : 0) + 1;
-      let calls = 0;
-      const step = (message: string) => update(job, "analyzing", message, 20 + (70 * calls++) / totalCalls);
-
-      const partPoints: string[][] = [];
-      for (const [i, part] of parts.entries()) {
-        step(`AI đang đọc phần ${i + 1}/${parts.length}${rangeLabel(source.kind, part.fromPage, part.toPage)}...`);
-        partPoints.push(await extractPartPoints(part.text, i + 1, parts.length));
-      }
-      for (const [g, indexes] of partGroups.entries()) {
-        const fromPage = parts[indexes[0]].fromPage;
-        const toPage = parts[indexes.at(-1)!].toPage;
-        let points = partPoints[indexes[0]];
-        if (indexes.length > 1) {
-          step(`AI đang tổng hợp chương ${g + 1}/${partGroups.length}${rangeLabel(source.kind, fromPage, toPage)}...`);
-          points = await mergeSectionPoints(indexes.map((i) => partPoints[i]));
-        }
-        sections.push({ fromPage, toPage, points });
-      }
-      step("AI đang tổng hợp ý chính của cả tài liệu...");
-      result = await mergeKeyPoints(sections.map((s) => s.points));
-    }
-
-    const content = buildNoteContent(origin, pdf, result.points, sections);
-    if (input.subjectId) {
-      update(job, "analyzing", "Đang lưu ghi chú...", 95);
-      // PDF dài đọc mất nhiều phút, môn học có thể đã bị xóa trong lúc đó.
-      if (!(await Subject.exists({ _id: input.subjectId, owner: input.ownerId }))) {
-        throw new ApiError(404, "SUBJECT_DELETED", "Môn học đã bị xóa trong lúc AI đọc tài liệu. Hãy chọn môn khác rồi tải lại.");
-      }
-      const note = await Note.create({
-        owner: input.ownerId,
-        title: (input.title || result.title).slice(0, 150),
-        content,
-        subject: input.subjectId,
-        fromPdf: true,
-        source: origin,
-      });
-      job.noteId = String(note._id);
-    } else {
-      Object.assign(job, { content, title: result.title.slice(0, 150), source: origin });
-    }
-    update(job, "done", "Hoàn tất!", 100);
-    console.log(
-      `Imported ${source.kind} "${job.fileName}" (${parts.length} parts, ${sections.length} sections) ` +
-        `with ${result.model} in ${Math.round((Date.now() - startedAt) / 1000)}s.`,
-    );
+    await inAiTurn({ id: job.id, ownerId: input.ownerId }, () => importDocument(job, input));
   } catch (error) {
-    if (error instanceof ImportCancelled) return;
+    // Đã bị bỏ khỏi danh sách thì không ai cần biết lỗi nữa.
+    if (!jobs.has(job.id)) return;
     job.status = "failed";
     job.message = "Không xử lý được tài liệu.";
     if (error instanceof ApiError || error instanceof AiError) {
@@ -418,13 +349,77 @@ async function runJob(job: ImportJob, input: ImportInput) {
       job.error = { code: "INTERNAL_ERROR", message: "Đã xảy ra lỗi phía máy chủ." };
     }
   } finally {
-    jobsInQueue--;
     if ("filePath" in source) await rm(source.filePath, { force: true }).catch(() => undefined);
     setTimeout(() => {
       jobs.delete(job.id);
       jobOwners.delete(job.id);
     }, JOB_TTL_MS).unref();
   }
+}
+
+async function importDocument(job: ImportJob, input: ImportInput) {
+  const startedAt = Date.now();
+  const { source } = input;
+  const { doc: pdf, origin } = await readSource(job, source);
+
+  const { parts } = pdf;
+  let result: { title: string; points: string[]; model: string };
+  let sections: Section[] = [];
+  if (parts.length === 1) {
+    update(job, "analyzing", "AI đang đọc tài liệu...", 25);
+    result = await extractKeyPoints(parts[0].text);
+  } else {
+    // Tổng số lần gọi AI, để tính phần trăm tiến độ.
+    const groupSize = parts.length > MAX_SECTIONS ? Math.ceil(parts.length / MAX_SECTIONS) : 1;
+    const partGroups = groupsOf(parts.map((_, i) => i), groupSize);
+    const totalCalls = parts.length + (groupSize > 1 ? partGroups.length : 0) + 1;
+    let calls = 0;
+    const step = (message: string) => update(job, "analyzing", message, 20 + (70 * calls++) / totalCalls);
+
+    const partPoints: string[][] = [];
+    for (const [i, part] of parts.entries()) {
+      step(`AI đang đọc phần ${i + 1}/${parts.length}${rangeLabel(source.kind, part.fromPage, part.toPage)}...`);
+      partPoints.push(await extractPartPoints(part.text, i + 1, parts.length));
+    }
+    for (const [g, indexes] of partGroups.entries()) {
+      const fromPage = parts[indexes[0]].fromPage;
+      const toPage = parts[indexes.at(-1)!].toPage;
+      let points = partPoints[indexes[0]];
+      if (indexes.length > 1) {
+        step(`AI đang tổng hợp chương ${g + 1}/${partGroups.length}${rangeLabel(source.kind, fromPage, toPage)}...`);
+        points = await mergeSectionPoints(indexes.map((i) => partPoints[i]));
+      }
+      sections.push({ fromPage, toPage, points });
+    }
+    step("AI đang tổng hợp ý chính của cả tài liệu...");
+    result = await mergeKeyPoints(sections.map((s) => s.points));
+  }
+
+  const content = buildNoteContent(origin, pdf, result.points, sections);
+  if (input.subjectId) {
+    update(job, "analyzing", "Đang lưu ghi chú...", 95);
+    // PDF dài đọc mất nhiều phút, môn học có thể đã bị xóa trong lúc đó.
+    if (!(await Subject.exists({ _id: input.subjectId, owner: input.ownerId }))) {
+      throw new ApiError(404, "SUBJECT_DELETED", "Môn học đã bị xóa trong lúc AI đọc tài liệu. Hãy chọn môn khác rồi tải lại.");
+    }
+    assertTurnActive();
+    const note = await Note.create({
+      owner: input.ownerId,
+      title: (input.title || result.title).slice(0, 150),
+      content,
+      subject: input.subjectId,
+      fromPdf: true,
+      source: origin,
+    });
+    job.noteId = String(note._id);
+  } else {
+    Object.assign(job, { content, title: result.title.slice(0, 150), source: origin });
+  }
+  update(job, "done", "Hoàn tất!", 100);
+  console.log(
+    `Imported ${source.kind} "${job.fileName}" (${parts.length} parts, ${sections.length} sections) ` +
+      `with ${result.model} in ${Math.round((Date.now() - startedAt) / 1000)}s.`,
+  );
 }
 
 /**

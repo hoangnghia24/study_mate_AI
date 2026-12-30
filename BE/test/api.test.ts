@@ -389,9 +389,12 @@ describe("Nhập PDF nặng", () => {
     // Bỏ file thứ nhất đúng lúc AI đang trả lời, bỏ file thứ hai khi còn đang chờ.
     let first = "";
     let second = "";
+    let calls = 0;
     const removed = new Promise<void>((resolve) => {
       ollama.beforeReply = async () => {
         while (!second) await new Promise((r) => setTimeout(r, 10));
+        // Đếm trước khi bỏ, vì file thứ ba tới lượt ngay khi hai file kia bị bỏ.
+        calls = ollama.calls.length;
         assert.equal((await user.delete(`${V}/jobs/${first}`)).status, 204);
         assert.equal((await user.delete(`${V}/jobs/${second}`)).status, 204);
         resolve();
@@ -401,7 +404,6 @@ describe("Nhập PDF nặng", () => {
     second = await send(2, "bo-2.pdf");
     const third = await send(2, "giu.pdf");
     await removed;
-    const calls = ollama.calls.length;
     assert.equal((await waitForJob(third)).status, "done");
     assert.equal((await user.get(`${V}/notes/import-pdf/${first}`)).status, 404);
     assert.equal(ollama.calls.length - calls, 1, "chỉ còn file thứ ba được gửi cho AI");

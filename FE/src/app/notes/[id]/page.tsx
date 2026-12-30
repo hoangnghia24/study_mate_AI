@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AiWait } from "@/components/AiWait";
 import { FlashcardPanel } from "@/components/FlashcardPanel";
 import { MathText } from "@/components/MathText";
 import { NoteContent, QuoteFocus } from "@/components/NoteContent";
@@ -42,6 +43,7 @@ export default function NoteDetailPage() {
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [error, setError] = useState("");
   const [summarizing, setSummarizing] = useState(false);
+  const [wait, setWait] = useState("");
   const [summaryError, setSummaryError] = useState("");
   const [types, setTypes] = useState<QuestionType[]>(["choice"]);
   // Số chủ đề hay sai của ghi chú này.
@@ -78,13 +80,14 @@ export default function NoteDetailPage() {
     setSummaryError("");
     waiting.current = new AbortController();
     try {
-      const res = await api<AiSummary>(`/notes/${id}/summary`, { method: "POST", signal: waiting.current.signal });
+      const res = await api<AiSummary>(`/notes/${id}/summary`, { method: "POST", signal: waiting.current.signal, onWait: setWait });
       setNote((n) => (n ? { ...n, aiSummary: res.data } : n));
       toast("Đã tạo bản tóm tắt mới.");
     } catch (e) {
       if (!isAborted(e)) setSummaryError(errorText(e)); // giữ nguyên bản tóm tắt cũ
     } finally {
       setSummarizing(false);
+      setWait("");
     }
   }
 
@@ -191,8 +194,9 @@ export default function NoteDetailPage() {
             {note.isOwner && (
               <>
                 <button onClick={summarize} disabled={summarizing} className="btn-ai w-full">
-                  {summarizing ? "AI đang tóm tắt..." : note.aiSummary ? "↻ Tóm tắt lại" : "✨ Tạo tóm tắt"}
+                  {summarizing ? wait ? "Đang chờ AI..." : "AI đang tóm tắt..." : note.aiSummary ? "↻ Tóm tắt lại" : "✨ Tạo tóm tắt"}
                 </button>
+                <AiWait message={wait} />
                 {summarizing && <button onClick={cancelWaiting} className="mt-2 w-full text-xs text-muted underline">Hủy chờ</button>}
               </>
             )}
