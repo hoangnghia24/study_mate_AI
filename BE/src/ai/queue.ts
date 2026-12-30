@@ -113,6 +113,9 @@ export function inAiTurn<T>(options: TurnOptions, run: () => Promise<T>): Promis
   });
 }
 
+/** Số việc AI đang chạy và đang chờ của mọi người. Bộ tự cập nhật đợi về 0 mới khởi động lại backend. */
+export const queueSize = () => waiting.length + (current ? 1 : 0);
+
 /** Số việc phải xong trước khi tới lượt việc này; 0 nếu đang chạy hoặc không có trong hàng đợi. */
 export function turnsAhead(id: string) {
   return waiting.findIndex((t) => t.id === id) + 1;

@@ -4,6 +4,7 @@ import helmet from "helmet";
 import mongoose from "mongoose";
 import multer from "multer";
 import { AiError } from "./ai/index.js";
+import { queueSize } from "./ai/queue.js";
 import { config } from "./config.js";
 import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
@@ -33,7 +34,7 @@ app.use(express.json({ limit: "1mb" }));
 app.get("/api/v1/health", (_req, res) => {
   const connected = mongoose.connection.readyState === 1;
   res.status(connected ? 200 : 503).json({
-    data: { status: connected ? "ok" : "degraded", database: connected ? "connected" : "disconnected" },
+    data: { status: connected ? "ok" : "degraded", database: connected ? "connected" : "disconnected", aiJobs: queueSize() },
   });
 });
 
