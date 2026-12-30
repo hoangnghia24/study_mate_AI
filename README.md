@@ -69,8 +69,10 @@ chủ đề đã học được giữ nếu tên không đổi.
 
 - **AI chỉ làm từng việc nhỏ** để model cỡ 3B cũng chạy được: đọc từng phần ~6.000 ký tự, gom chủ đề thành chặng, tóm tắt từng trang web.
   Kết quả AI luôn được mã kiểm tra lại (bỏ ý lặp, đoạn nào bị đọc sót thì cho AI đọc lại). Thứ tự học theo thứ tự tài liệu.
-- **🌐 Tìm hiểu thêm trên mạng**: chỉ chạy khi bấm ở một chặng, kết quả được lưu lại. Mã tìm trang theo từ khóa, AI tóm tắt riêng từng trang nên
-  mỗi ý luôn đi kèm đúng link gốc, và tách riêng với nội dung tài liệu. Chỉ từ khóa được gửi ra ngoài, không gửi nội dung ghi chú.
+- **🌐 Tìm hiểu thêm trên mạng**: chỉ chạy khi bấm ở một chặng, kết quả được lưu lại. AI đặt từ khóa theo lĩnh vực của chặng,
+  mã tìm trang rồi xếp hạng bằng model embedding (`qwen3-embedding:0.6b`, so nghĩa phần mở đầu của trang với chủ đề) để bỏ trang chỉ trùng chữ;
+  chưa tải model này thì chỉ so tên trang, dễ lạc đề hơn. AI tóm tắt riêng từng trang nên mỗi ý luôn đi kèm đúng link gốc, và tách riêng với nội dung
+  tài liệu. Chỉ từ khóa, tên chặng và tên chủ đề được gửi ra ngoài, không gửi nội dung ghi chú.
 - **📅 Lịch ôn theo ngày thi**: đặt ngày thi và các ngày học trong tuần, chủ đề chưa học được chia đều; mỗi chặng ôn lại sau khoảng 2 và 7 ngày;
   khoảng 1/5 số ngày cuối (tối đa 7 ngày) để thi thử, ôn câu sai và thẻ. Lịch do mã tính, không hỏi AI. Trễ việc thì bấm **Xếp lại từ hôm nay**.
   Trang Tổng quan nhắc việc của hôm nay.
@@ -298,7 +300,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 281 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lọc câu hỏi AI tạo hỏng, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
+cd BE && npm test        # 283 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lọc câu hỏi AI tạo hỏng, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

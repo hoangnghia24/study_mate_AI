@@ -11,7 +11,7 @@ const V = "/api/v1";
 const LONG = "Giao thức TCP là giao thức hướng kết nối của tầng giao vận, dùng bắt tay ba bước để thiết lập kết nối tin cậy. ";
 
 const { app, teardown } = await setup();
-const { arrangeStages, repairStages, stagesInOrder, validateTopics, validateWebPoints } = await import("../src/ai/roadmap.js");
+const { arrangeStages, repairStages, stagesInOrder, validateTerms, validateTopics, validateWebPoints } = await import("../src/ai/roadmap.js");
 const { config } = await import("../src/config.js");
 const { Roadmap } = await import("../src/models/Roadmap.js");
 const { addDays, buildPlan, isDate, splitEvenly, studyDays } = await import("../src/roadmap/plan.js");
@@ -305,15 +305,18 @@ describe("Tìm hiểu thêm trên mạng", () => {
   let requested: URL[] = [];
   /** Kết quả tìm kiếm giả: tên các bài Wikipedia trả về cho mọi từ khóa. */
   let titles: string[] = [];
+  /** Đoạn mở đầu của từng bài; bài không có ở đây thì không nói gì tới TCP. */
+  let intros: Record<string, string> = {};
   const page = (title: string) => `<html><head><title>${title}</title></head><body><article><h1>${title}</h1>${`<p>${title}. ${LONG}</p>`.repeat(5)}</article></body></html>`;
 
   beforeEach(() => {
     requested = [];
-    titles = ["Giao thức mạng", "Bóng đá"];
+    titles = ["Kinh Thuật ngữ", "Giao thức mạng", "Bóng đá"];
+    intros = { "Giao thức mạng": "TCP là một giao thức.", "Kinh Thuật ngữ": "http", "Bóng đá": "http" };
     network.send = async (url) => {
       requested.push(url);
       if (url.pathname === "/w/api.php") {
-        const pages = titles.map((title, i) => ({ index: i + 1, title, fullurl: `https://vi.wikipedia.org/wiki/${encodeURIComponent(title)}` }));
+        const pages = titles.map((title, i) => ({ index: i + 1, title, extract: intros[title] ?? "", fullurl: `https://vi.wikipedia.org/wiki/${encodeURIComponent(title)}` }));
         return { status: 200, headers: {}, body: Buffer.from(JSON.stringify({ query: { pages: pages.reverse() } })) };
       }
       return { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: Buffer.from(page(decodeURIComponent(url.pathname.split("/").at(-1)!))) };
@@ -323,6 +326,7 @@ describe("Tìm hiểu thêm trên mạng", () => {
     network.send = original;
     config.webSearchOff = false;
     config.searxngUrl = null;
+    ollama.noEmbedding = false;
   });
 
   async function explore(note: string) {
@@ -333,18 +337,32 @@ describe("Tìm hiểu thêm trên mạng", () => {
     return { job: await finish(res.body.data.id), web: (await get(roadmap.id)).stages[0].web, url };
   }
 
-  test("tìm bằng từ khóa, chỉ đọc trang khớp tên, lưu ý kèm link gốc", async () => {
+  test("chỉ đọc trang có nội dung đúng chủ đề (không phải trang trùng chữ trong tên), lưu ý kèm link gốc", async () => {
     const { job, web } = await explore("Tìm Wikipedia");
     assert.equal(job.status, "done", JSON.stringify(job.error));
     assert.deepEqual(web.sources, [{ title: "Giao thức mạng", url: `https://vi.wikipedia.org/wiki/${encodeURIComponent("Giao thức mạng")}`, points: ["Ví dụ thực tế từ trang web."] }]);
     const searches = requested.filter((u) => u.pathname === "/w/api.php");
     assert.deepEqual([...new Set(searches.map((u) => u.hostname))], ["vi.wikipedia.org", "en.wikipedia.org"]);
-    // Chỉ từ khóa đi ra ngoài, không có nội dung ghi chú.
-    for (const u of searches) assert.match(u.searchParams.get("gsrsearch")!, /^(giao thức|protocol) \d+[AB]$/);
+    // Chỉ từ khóa, tên chặng và tên chủ đề đi ra ngoài, không có nội dung ghi chú.
+    for (const u of searches) assert.match(u.searchParams.get("gsrsearch")!, /^(Nền tảng|(thuật ngữ|term) \d|(Chủ đề|protocol) \d+[AB])$/);
+    assert.equal(requested.filter((u) => u.pathname !== "/w/api.php").length, 1);
+  });
+
+  test("máy chưa có model embedding thì chọn trang theo tên", async () => {
+    ollama.noEmbedding = true;
+    const { job, web } = await explore("Không embedding");
+    assert.equal(job.status, "done", JSON.stringify(job.error));
+    assert.deepEqual(web.sources.map((s: { title: string }) => s.title), ["Kinh Thuật ngữ"]);
+  });
+
+  test("từ khóa AI đặt: thiếu mục nào thì để trống mục đó", () => {
+    assert.deepEqual(validateTerms({ terms: [{ term: "Khóa chính (CSDL), khóa ngoại", termEn: "Primary key" }] }, 2), [{ term: "Khóa chính", termEn: "Primary key" }, { term: "", termEn: "" }]);
+    for (const bad of [null, {}, { terms: [] }]) assert.equal(validateTerms(bad, 1), null);
   });
 
   test("trang lạc đề thì không lưu nguồn nào, vẫn ghi là đã tìm", async () => {
     titles = ["LẠC ĐỀ"];
+    intros = { "LẠC ĐỀ": "TCP" };
     const { job, web } = await explore("Lạc đề");
     assert.equal(job.status, "done");
     assert.deepEqual(web.sources, []);
@@ -379,7 +397,7 @@ describe("Tìm hiểu thêm trên mạng", () => {
       assert.deepEqual(results.map((r) => r.url), ["https://a.vn/x"]);
       assert.match(results[0].title, /^\/search\?q=quang\+h%E1%BB%A3p&language=vi&format=json$/);
       status = 403;
-      assert.deepEqual((await searchWeb("giao thức", "vi")).map((r) => r.matches), [true, false]);
+      assert.deepEqual((await searchWeb("giao thức", "vi")).map((r) => r.matches), [false, true, false]);
     } finally {
       server.close();
     }
@@ -389,7 +407,7 @@ describe("Tìm hiểu thêm trên mạng", () => {
     const send = network.send;
     let calls = 0;
     network.send = async (url, request) => (++calls === 1 ? { status: 429, headers: { "retry-after": "0" }, body: Buffer.from("") } : send(url, request));
-    assert.equal((await searchWeb("giao thức", "vi")).length, 2);
+    assert.equal((await searchWeb("giao thức", "vi")).length, 3);
     assert.equal(calls, 2);
     network.send = async () => ({ status: 429, headers: { "retry-after": "3600" }, body: Buffer.from("") });
     await assert.rejects(searchWeb("giao thức", "vi"), /429/);

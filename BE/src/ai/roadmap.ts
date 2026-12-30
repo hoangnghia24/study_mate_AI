@@ -158,6 +158,49 @@ export async function arrangeStages(titles: string[]): Promise<StageDraft[]> {
   }
 }
 
+export type SearchTerm = { term: string; termEn: string };
+
+/** Thiếu hoặc hỏng từ khóa của chủ đề nào thì để trống, nơi gọi dùng từ khóa đã có. */
+export function validateTerms(raw: unknown, count: number): SearchTerm[] | null {
+  const terms = (raw as { terms?: unknown } | null)?.terms;
+  if (!Array.isArray(terms) || !terms.length) return null;
+  return Array.from({ length: count }, (_, i) => ({ term: oneKeyword(terms[i]?.term), termEn: oneKeyword(terms[i]?.termEn) }));
+}
+
+/**
+ * Từ khóa tìm kiếm cho các chủ đề của một chặng. Từ khóa rút lúc đọc tài liệu hay quá chung ("Khóa", "Cổng"),
+ * nên hỏi lại khi đã biết cả chặng nói về lĩnh vực gì.
+ */
+export function searchTerms(stageTitle: string, topics: { title: string; points: string[] }[]) {
+  return withRetry(
+    () =>
+      callOllama(
+        `Bạn giúp người học tìm bài bách khoa toàn thư. Người học đang học phần "${stageTitle}". ` +
+          "Với mỗi chủ đề được đánh số, viết tên bài viết giải thích đúng chủ đề đó " +
+          "trong lĩnh vực đang học. Tên phải là thuật ngữ cụ thể, đủ để không nhầm sang lĩnh vực khác " +
+          "(ví dụ chủ đề \"Khóa\" trong cơ sở dữ liệu: term là \"Khóa chính\", termEn là \"Primary key\"). " +
+          "Trả về JSON {\"terms\": [{\"term\", \"termEn\"}]} theo đúng thứ tự chủ đề: term là thuật ngữ tiếng Việt, " +
+          "termEn là thuật ngữ chuẩn bằng tiếng Anh, mỗi thuật ngữ 1 đến 5 từ.",
+        topics.map((t, i) => `${i + 1}. ${t.title}: ${t.points.join(" ").slice(0, 400)}`).join("\n"),
+        {
+          type: "object",
+          properties: {
+            terms: {
+              type: "array",
+              minItems: topics.length,
+              maxItems: topics.length,
+              items: { type: "object", properties: { term: { type: "string" }, termEn: { type: "string" } }, required: ["term", "termEn"] },
+            },
+          },
+          required: ["terms"],
+        },
+        NOTE_CTX,
+        TIMEOUT_MS,
+      ),
+    (raw) => validateTerms(raw, topics.length),
+  );
+}
+
 const webPointsSchema = {
   type: "object",
   properties: { relevant: { type: "boolean" }, points: { type: "array", items: { type: "string" }, maxItems: 4 } },
