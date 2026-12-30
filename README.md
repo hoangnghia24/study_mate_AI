@@ -316,6 +316,36 @@ Trên PowerShell, chạy từng lệnh `cd` và `npm` riêng biệt.
 
 ## Deploy
 
+### Chạy bản chính thức trên laptop Linux (không cần Vercel)
+
+```text
+Trình duyệt → Caddy (127.0.0.1:3000) → Next.js (3001)
+                                     └→ Express (4000) → MongoDB, Ollama
+```
+
+Cần Docker Compose và Ollama cài trực tiếp trên máy (để dùng GPU), đã có hai model ghi trong `BE/.env.example`.
+
+1. Tạo `BE/.env` từ `BE/.env.example` và đặt `JWT_SECRET`.
+2. Tạo file `.env` ở thư mục gốc với một dòng `COMPOSE_FILE=compose.yaml:compose.server.yaml`.
+3. Tạo thư mục ảnh rồi chạy (chạy lại lệnh thứ hai mỗi khi có code mới):
+
+   ```sh
+   mkdir -p BE/uploads
+   docker compose up -d --build
+   ```
+
+4. Tạo tài khoản quản trị (mật khẩu từ 8 ký tự):
+
+   ```sh
+   docker compose exec api node dist/createAdmin.js email@quan.tri 'mat-khau' 'Họ tên'
+   ```
+
+Mở http://localhost:3000. Các dịch vụ tự chạy lại khi bật máy và chỉ nghe trên `127.0.0.1`. Muốn mở từ thiết bị khác thì trỏ
+tunnel HTTPS vào cổng `3000`; web và API dùng chung một địa chỉ nên không phải build lại. Không chạy `npm run seed` trên bản này:
+lệnh đó xóa dữ liệu và tạo tài khoản có mật khẩu công khai. Ghi chú nằm trong volume `mongodb_data`, ảnh nằm ở `BE/uploads`.
+
+### Frontend trên Vercel, backend trên laptop
+
 - **Vercel:** đặt Root Directory là `FE`, cấu hình `NEXT_PUBLIC_API_URL` thành
   URL HTTPS công khai của backend.
 - **Backend:** chạy `BE` trên laptop/host nhóm; đặt `FRONTEND_ORIGIN` thành

@@ -44,6 +44,8 @@ function getSearxngUrl(value: string | undefined): URL | null {
 
 export const config = {
   port: getPort(process.env.PORT),
+  // Địa chỉ nghe. Không đặt thì nghe trên mọi mạng; chạy sau proxy cùng máy thì đặt 127.0.0.1.
+  host: process.env.HOST || undefined,
   mongoUri:
     process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27017/study_mate",
   frontendOrigins,
