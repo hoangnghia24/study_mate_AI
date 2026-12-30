@@ -8,7 +8,7 @@ import { generateMixedQuiz } from "../ai/questionTypes.js";
 import { quizFocus } from "../quiz/weakTopics.js";
 import { getQuizJob, startQuizJob } from "../quiz/quizJob.js";
 import { config } from "../config.js";
-import { Note } from "../models/Note.js";
+import { Note, type NoteSource, SOURCE_KINDS } from "../models/Note.js";
 import { Quiz } from "../models/Quiz.js";
 import { Subject } from "../models/Subject.js";
 import { User } from "../models/User.js";
@@ -86,6 +86,17 @@ async function readNoteBody(body: unknown, userId: Id) {
   return { title: (title as string).trim(), content: html as string, subject: subjectId as string };
 }
 
+/** Tài liệu đã chèn vào ghi chú mới (body.sources, tùy chọn). Chỉ để hiện "Tạo từ ..." nên mục sai dạng thì bỏ qua. */
+function readSources(raw: unknown): NoteSource[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 50).flatMap((item) => {
+    const { kind, name, url } = (item ?? {}) as Record<string, unknown>;
+    if (!SOURCE_KINDS.includes(kind as NoteSource["kind"]) || typeof name !== "string") return [];
+    const link = typeof url === "string" && url.length <= 2000 && /^https?:\/\//i.test(url) ? url : null;
+    return [{ kind: kind as NoteSource["kind"], name: name.slice(0, 300), url: link }];
+  });
+}
+
 const subjectExists = (id: string, owner: Id) =>
   Subject.exists({ _id: id, owner }).catch(() => null);
 
@@ -141,7 +152,13 @@ notesRouter.get("/", async (req, res) => {
 
 notesRouter.post("/", async (req, res) => {
   const me = req.user!._id;
-  const note = await Note.create({ ...(await readNoteBody(req.body, me)), owner: me });
+  const sources = readSources(req.body?.sources);
+  const note = await Note.create({
+    ...(await readNoteBody(req.body, me)),
+    owner: me,
+    fromPdf: sources.length > 0,
+    source: sources.length === 1 ? sources[0] : null,
+  });
   await note.populate(POPULATE);
   res.status(201).json({ data: noteJson(note, String(me)) });
 });
@@ -172,11 +189,11 @@ async function detectKind(path: string, fileName: string): Promise<FileKind | "o
 }
 
 /**
- * Đọc phần chung của hai API nhập tài liệu. mode=extract (dùng khi sửa ghi chú): không cần subjectId,
- * job trả `content` để chèn thêm thay vì tạo ghi chú mới.
+ * Đọc phần chung của hai API nhập tài liệu. mode=extract (web dùng): không cần subjectId, job trả `content`
+ * để người học xem, sửa rồi tự lưu thay vì tạo ghi chú ngay. targetNoteId = ghi chú đang sửa (nếu có).
  */
 async function readImportOptions(body: unknown, userId: Id, errors: Record<string, string>) {
-  const { subjectId, title, mode } = (body ?? {}) as Record<string, unknown>;
+  const { subjectId, title, mode, targetNoteId } = (body ?? {}) as Record<string, unknown>;
   const extractOnly = mode === "extract";
   if (!extractOnly && (typeof subjectId !== "string" || !(await subjectExists(subjectId, userId)))) {
     errors.subjectId = "Môn học không tồn tại.";
@@ -184,6 +201,7 @@ async function readImportOptions(body: unknown, userId: Id, errors: Record<strin
   return {
     ownerId: String(userId),
     subjectId: extractOnly ? undefined : (subjectId as string),
+    targetNoteId: extractOnly && isValidObjectId(targetNoteId) ? String(targetNoteId) : undefined,
     title: typeof title === "string" ? title.trim() : undefined,
   };
 }

@@ -30,6 +30,8 @@ jobsRouter.get("/", (req, res) => {
       progress: job.progress,
       noteId: job.noteId,
       quizId: null,
+      mode: job.mode,
+      targetNoteId: job.targetNoteId,
       createdAt: job.createdAt,
     })),
     ...listRoadmapJobs(me).map((job) => ({
@@ -49,14 +51,13 @@ jobsRouter.get("/", (req, res) => {
   res.json({ data: jobs });
 });
 
-/** Bỏ một việc đã xong khỏi danh sách (không xóa quiz/ghi chú đã tạo). */
+/** Bỏ một việc đã xong khỏi danh sách (không xóa quiz/ghi chú đã tạo). Riêng nhập tài liệu bỏ được cả khi đang chạy. */
 jobsRouter.delete("/:id", (req, res) => {
   const me = String(req.user!._id);
   const id = String(req.params.id);
   const running =
     listQuizJobs(me).some((j) => j.id === id && j.status === "running") ||
-    listRoadmapJobs(me).some((j) => j.id === id && j.status === "running") ||
-    listImportJobs(me).some((j) => j.id === id && j.status !== "done" && j.status !== "failed");
+    listRoadmapJobs(me).some((j) => j.id === id && j.status === "running");
   if (running) throw new ApiError(409, "JOB_RUNNING", "Việc này đang chạy, chưa thể bỏ khỏi danh sách.");
   removeQuizJob(id, me);
   removeImportJob(id, me);

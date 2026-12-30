@@ -91,7 +91,9 @@ export function RichEditor({ value, onChange, invalid, handleRef }: Props) {
     if (!editor || !handleRef) return;
     handleRef({
       appendHtml: (html) => {
-        editor.chain().focus("end").insertContentAt(editor.state.doc.content.size, markMathHtml(html)).run();
+        // Không giành con trỏ: người dùng có thể đang gõ ở chỗ khác lúc nội dung được chèn.
+        const at = editor.isEmpty ? { from: 0, to: editor.state.doc.content.size } : editor.state.doc.content.size;
+        editor.commands.insertContentAt(at, markMathHtml(html), { updateSelection: false });
       },
     });
     return () => handleRef(null);
