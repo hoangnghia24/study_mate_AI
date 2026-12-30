@@ -1,6 +1,8 @@
 import { Router } from "express";
 import type { Types } from "mongoose";
 import { Note } from "../models/Note.js";
+import { replyWithAi } from "../ai/aiTask.js";
+import { assertTurnActive } from "../ai/queue.js";
 import { answerFromNotes } from "../ai/index.js";
 import { SubjectQuestion } from "../models/SubjectQuestion.js";
 import { aiRateLimit } from "../utils/rateLimit.js";
@@ -91,31 +93,34 @@ subjectsRouter.post("/:id/questions", aiRateLimit, async (req, res) => {
   if (question.length < 3 || question.length > 500) throw validationError({ question: "Câu hỏi cần 3–500 ký tự." });
   const me = req.user!._id;
   const subject = await findSubject(String(req.params.id), me);
-  const passages = await findPassages(me, String(subject._id), question);
-  if (!passages) throw new ApiError(422, "SUBJECT_EMPTY", "Môn này chưa có ghi chú nào có nội dung để hỏi.");
+  await replyWithAi(req, res, { kind: "question", title: question, subjectId: String(subject._id) }, async () => {
+    const passages = await findPassages(me, String(subject._id), question);
+    if (!passages) throw new ApiError(422, "SUBJECT_EMPTY", "Môn này chưa có ghi chú nào có nội dung để hỏi.");
 
-  // Gom các đoạn của cùng một ghi chú lại với nhau.
-  const notes = new Map<string, { noteId: string; title: string; text: string }>();
-  for (const p of passages) {
-    const note = notes.get(p.noteId);
-    if (note) note.text += `\n…\n${p.text}`;
-    else notes.set(p.noteId, { ...p });
-  }
-  const list = [...notes.values()];
-  const { answer, found, quotes, notes: used, model } = await answerFromNotes(list, question);
-  // AI chạy lâu: môn có thể đã bị xóa trong lúc chờ.
-  await findSubject(String(subject._id), me);
-  const item = await SubjectQuestion.create({
-    owner: me,
-    subject: subject._id,
-    question,
-    answer,
-    found,
-    quotes: quotes.map((q) => ({ noteId: list[q.note].noteId, text: q.text })),
-    model,
-    sources: found ? used.map((i) => ({ noteId: list[i].noteId, title: list[i].title })) : [],
+    // Gom các đoạn của cùng một ghi chú lại với nhau.
+    const notes = new Map<string, { noteId: string; title: string; text: string }>();
+    for (const p of passages) {
+      const note = notes.get(p.noteId);
+      if (note) note.text += `\n…\n${p.text}`;
+      else notes.set(p.noteId, { ...p });
+    }
+    const list = [...notes.values()];
+    const { answer, found, quotes, notes: used, model } = await answerFromNotes(list, question);
+    // AI chạy lâu: môn có thể đã bị xóa trong lúc chờ.
+    await findSubject(String(subject._id), me);
+    assertTurnActive();
+    const item = await SubjectQuestion.create({
+      owner: me,
+      subject: subject._id,
+      question,
+      answer,
+      found,
+      quotes: quotes.map((q) => ({ noteId: list[q.note].noteId, text: q.text })),
+      model,
+      sources: found ? used.map((i) => ({ noteId: list[i].noteId, title: list[i].title })) : [],
+    });
+    return { status: 201, data: toJson(item) };
   });
-  res.status(201).json({ data: toJson(item) });
 });
 
 subjectsRouter.delete("/:id/questions", async (req, res) => {

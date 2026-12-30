@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { isValidObjectId } from "mongoose";
+import { replyWithAi } from "../ai/aiTask.js";
+import { assertTurnActive } from "../ai/queue.js";
 import { classifyTopics } from "../ai/questionTypes.js";
 import { Quiz } from "../models/Quiz.js";
 import { knownTopics, topicStats } from "../quiz/weakTopics.js";
@@ -38,21 +40,24 @@ weakTopicsRouter.post("/:noteId/classify", aiRateLimit, async (req, res) => {
   const [stats] = await topicStats(owner, noteId);
   if (!stats) throw notFound("note");
 
-  const todo = stats.untagged.slice(0, CLASSIFY_MAX);
-  const known = await knownTopics(owner, noteId);
-  for (let i = 0; i < todo.length; i += CLASSIFY_BATCH) {
-    const batch = todo.slice(i, i + CLASSIFY_BATCH);
-    const topics = await classifyTopics(batch.map((q) => q.question), known);
-    // Ghi riêng trường topic để không đè lên lần làm bài hay chỉnh sửa diễn ra trong lúc chờ AI.
-    await Quiz.bulkWrite(
-      batch.map((q, n) => ({
-        updateOne: {
-          filter: { _id: q.quizId, "questions._id": q.questionId },
-          update: { $set: { "questions.$.topic": topics[n] } },
-        },
-      })),
-    );
-    for (const topic of topics) if (!known.includes(topic)) known.push(topic);
-  }
-  res.json({ data: { classified: todo.length, remaining: stats.untagged.length - todo.length } });
+  await replyWithAi(req, res, { kind: "topics", title: stats.noteTitle, noteId }, async () => {
+    const todo = stats.untagged.slice(0, CLASSIFY_MAX);
+    const known = await knownTopics(owner, noteId);
+    for (let i = 0; i < todo.length; i += CLASSIFY_BATCH) {
+      const batch = todo.slice(i, i + CLASSIFY_BATCH);
+      const topics = await classifyTopics(batch.map((q) => q.question), known);
+      assertTurnActive();
+      // Ghi riêng trường topic để không đè lên lần làm bài hay chỉnh sửa diễn ra trong lúc chờ AI.
+      await Quiz.bulkWrite(
+        batch.map((q, n) => ({
+          updateOne: {
+            filter: { _id: q.quizId, "questions._id": q.questionId },
+            update: { $set: { "questions.$.topic": topics[n] } },
+          },
+        })),
+      );
+      for (const topic of topics) if (!known.includes(topic)) known.push(topic);
+    }
+    return { status: 200, data: { classified: todo.length, remaining: stats.untagged.length - todo.length } };
+  });
 });

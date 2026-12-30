@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AiQuestion, api, ApiError, errorText, formatDateTime } from "@/lib/api";
+import { AiWait } from "./AiWait";
 import { MathText } from "./MathText";
 import { SourceQuote } from "./SourceQuote";
 
@@ -22,6 +23,7 @@ export function AskAI({ path, title, hint, placeholder, suggestions, onQuote }: 
   const [items, setItems] = useState<AiQuestion[]>([]);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
+  const [wait, setWait] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -37,13 +39,14 @@ export function AskAI({ path, title, hint, placeholder, suggestions, onQuote }: 
     setAsking(true);
     setError("");
     try {
-      const res = await api<AiQuestion>(path, { method: "POST", body: { question: q } });
+      const res = await api<AiQuestion>(path, { method: "POST", body: { question: q }, onWait: setWait });
       setItems((list) => [res.data, ...list]);
       setQuestion("");
     } catch (e) {
       setError(e instanceof ApiError && e.details?.question ? e.details.question : errorText(e));
     } finally {
       setAsking(false);
+      setWait("");
     }
   }
 
@@ -82,8 +85,9 @@ export function AskAI({ path, title, hint, placeholder, suggestions, onQuote }: 
           placeholder={placeholder}
           aria-label="Câu hỏi cho AI"
         />
-        <button className="btn-ai shrink-0" disabled={asking}>{asking ? "AI đang trả lời..." : "Hỏi"}</button>
+        <button className="btn-ai shrink-0" disabled={asking}>{asking ? wait ? "Đang chờ AI..." : "AI đang trả lời..." : "Hỏi"}</button>
       </form>
+      <AiWait message={wait} />
       {items.length === 0 && !asking && (
         <div className="mt-3 flex flex-wrap gap-2">
           {suggestions.map((s) => (

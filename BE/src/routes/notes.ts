@@ -3,6 +3,8 @@ import { isValidObjectId, type Types } from "mongoose";
 import multer from "multer";
 import { open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { replyWithAi } from "../ai/aiTask.js";
+import { assertTurnActive } from "../ai/queue.js";
 import { generateQuiz, QUESTION_TYPES, type QuestionType, QUIZ_BATCH, QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS, summarizeNote } from "../ai/index.js";
 import { generateMixedQuiz } from "../ai/questionTypes.js";
 import { quizFocus } from "../quiz/weakTopics.js";
@@ -336,13 +338,16 @@ notesRouter.delete("/:id/share/:userId", async (req, res) => {
 notesRouter.post("/:id/summary", aiRateLimit, async (req, res) => {
   const note = await findOwnNote(String(req.params.id), req.user!._id);
   assertLongEnough(note);
-  // Lấy giờ trước khi gọi AI: ghi chú được sửa trong lúc AI đang viết thì bản tóm tắt vẫn tính là cũ.
+  // Lấy giờ trước khi gọi AI: ghi chú được sửa trong lúc chờ hoặc lúc AI đang viết thì bản tóm tắt vẫn tính là cũ.
   const generatedAt = new Date();
-  const { points, model } = await summarizeNote(noteText(note.content));
-  const aiSummary = { points, model, generatedAt };
-  await assertNoteStillExists(note._id);
-  await Note.updateOne({ _id: note._id }, { aiSummary }, KEEP_UPDATED_AT);
-  res.json({ data: aiSummary });
+  await replyWithAi(req, res, { kind: "summary", title: note.title, noteId: String(note._id) }, async () => {
+    const { points, model } = await summarizeNote(noteText(note.content));
+    const aiSummary = { points, model, generatedAt };
+    await assertNoteStillExists(note._id);
+    assertTurnActive();
+    await Note.updateOne({ _id: note._id }, { aiSummary }, KEEP_UPDATED_AT);
+    return { status: 200, data: aiSummary };
+  });
 });
 
 /** Tiến độ tạo quiz lớn (chỉ người tạo xem được). */
@@ -383,9 +388,12 @@ notesRouter.post("/:id/quizzes", aiRateLimit, async (req, res) => {
     res.status(202).json({ data: job });
     return;
   }
-  const { questions, model } =
-    types[0] === "choice" ? await generateQuiz(content, count, undefined, false, focus) : await generateMixedQuiz(content, count, types, focus);
-  await assertNoteStillExists(note._id);
-  const quiz = await Quiz.create({ note: note._id, owner: req.user!._id, questions, model, focusTopics: focus.topics });
-  res.status(201).json({ data: publicQuiz(quiz) });
+  await replyWithAi(req, res, { kind: "shortQuiz", title: note.title, noteId: String(note._id) }, async () => {
+    const { questions, model } =
+      types[0] === "choice" ? await generateQuiz(content, count, undefined, false, focus) : await generateMixedQuiz(content, count, types, focus);
+    await assertNoteStillExists(note._id);
+    assertTurnActive();
+    const quiz = await Quiz.create({ note: note._id, owner: req.user!._id, questions, model, focusTopics: focus.topics });
+    return { status: 201, data: publicQuiz(quiz) };
+  });
 });

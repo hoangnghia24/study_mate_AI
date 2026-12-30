@@ -4,6 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { AiError } from "../ai/index.js";
+import { assertQueueRoom, assertTurnActive, cancelTurn, inAiTurn, withQueue } from "../ai/queue.js";
 import { arrangeStages, extractTopics, type TopicDraft } from "../ai/roadmap.js";
 import { config } from "../config.js";
 import { Note } from "../models/Note.js";
@@ -14,8 +15,6 @@ import { groupMissed, inDocumentOrder, missedPassages, PASSAGE_CHARS } from "./c
 import { exploreStage } from "./explore.js";
 import { buildPlan } from "./plan.js";
 
-/** Số việc chạy cùng lúc tối đa (GPU chỉ chạy lần lượt, nhiều việc chỉ thêm chờ). */
-const MAX_RUNNING_JOBS = 2;
 /** Giữ kết quả job 1 giờ rồi xóa khỏi bộ nhớ. */
 const KEEP_MS = 60 * 60 * 1000;
 /** Số ký tự mỗi phần gửi cho AI: đủ ngắn để model 3B không bỏ sót chủ đề. */
@@ -40,31 +39,32 @@ const jobs = new Map<string, { ownerId: string; job: RoadmapJob }>();
 
 export function getRoadmapJob(id: string, ownerId: string) {
   const entry = jobs.get(id);
-  return entry?.ownerId === ownerId ? entry.job : null;
+  return entry?.ownerId === ownerId ? withQueue(entry.job) : null;
 }
 
-export const listRoadmapJobs = (ownerId: string) => [...jobs.values()].filter((e) => e.ownerId === ownerId).map((e) => e.job);
+export const listRoadmapJobs = (ownerId: string) => [...jobs.values()].filter((e) => e.ownerId === ownerId).map((e) => withQueue(e.job));
 
+/** Bỏ khỏi danh sách; đang chờ hoặc đang chạy thì hủy. */
 export function removeRoadmapJob(id: string, ownerId: string) {
-  if (getRoadmapJob(id, ownerId)) jobs.delete(id);
+  if (!getRoadmapJob(id, ownerId)) return;
+  jobs.delete(id);
+  cancelTurn(id);
 }
 
 type Step = (progress: number, message: string) => void;
 
-/** Tạo job rồi chạy `run` ở nền; `run` trả về id lộ trình. */
+/** Tạo job rồi chạy `run` ở nền khi tới lượt trong hàng đợi AI; `run` trả về id lộ trình. */
 function startJob(
   ownerId: string,
   info: Pick<RoadmapJob, "kind" | "title" | "message"> & Partial<Pick<RoadmapJob, "roadmapId" | "stageId">>,
   run: (step: Step) => Promise<{ roadmapId: string; message: string }>,
 ): RoadmapJob {
-  if ([...jobs.values()].filter((e) => e.job.status === "running").length >= MAX_RUNNING_JOBS) {
-    throw new ApiError(429, "ROADMAP_BUSY", "AI đang làm nhiều lộ trình, hãy thử lại sau ít phút.");
-  }
+  assertQueueRoom(ownerId);
   const job: RoadmapJob = {
     id: randomUUID(), createdAt: new Date().toISOString(), status: "running", progress: 0, roadmapId: null, stageId: null, error: null, ...info,
   };
   jobs.set(job.id, { ownerId, job });
-  void run((progress, message) => Object.assign(job, { progress, message }))
+  void inAiTurn({ id: job.id, ownerId }, () => run((progress, message) => Object.assign(job, { progress, message })))
     .then((result) => Object.assign(job, { status: "done", progress: 100, ...result }))
     .catch((error: unknown) => {
       const known = error instanceof AiError || error instanceof ApiError;
@@ -73,7 +73,7 @@ function startJob(
       Object.assign(job, { status: "failed", message: job.error.message });
     })
     .finally(() => setTimeout(() => jobs.delete(job.id), KEEP_MS).unref());
-  return job;
+  return withQueue(job);
 }
 
 /* ---------- Lập lộ trình ---------- */
@@ -162,6 +162,7 @@ export const startRoadmapJob = (input: RoadmapInput) =>
     // Không chọn ngày thi mới thì giữ ngày thi cũ, nếu chưa qua.
     const exam = input.exam ?? old.find((r) => r.plan)?.plan;
     if (exam) applyPlan(roadmap, exam.examDate, [...exam.weekdays]);
+    assertTurnActive();
     await roadmap.save();
     // Xóa sau khi lưu xong: AI lỗi giữa chừng thì lộ trình cũ vẫn còn.
     await Roadmap.deleteMany({ _id: { $in: old.map((r) => r._id) } });
@@ -194,6 +195,7 @@ export function startExploreJob(ownerId: string, roadmap: RoadmapDoc, stageId: s
   const roadmapId = String(roadmap._id);
   return startJob(ownerId, { kind: "explore", title: stage.title, message: "Đang tìm trang liên quan...", roadmapId, stageId }, async (step) => {
     const web = await exploreStage(stage.toObject(), step);
+    assertTurnActive();
     // Chỉ ghi đúng phần này, để không đè lên chủ đề người học vừa đánh dấu trong lúc chờ.
     const saved = await Roadmap.updateOne({ _id: roadmapId, "stages._id": stageId }, { $set: { "stages.$.web": web } });
     if (!saved.matchedCount) throw new ApiError(404, "ROADMAP_DELETED", "Lộ trình đã bị xóa trong lúc AI đang tìm hiểu thêm.");

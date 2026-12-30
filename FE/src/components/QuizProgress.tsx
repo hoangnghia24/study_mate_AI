@@ -1,7 +1,7 @@
 import type { QuizJob } from "@/lib/api";
 
 /** Thanh tiến độ khi quiz đang được tạo ở nền. */
-export function QuizProgress({ job }: { job: QuizJob }) {
+export function QuizProgress({ job }: { job: Pick<QuizJob, "message" | "progress"> }) {
   return (
     <div className="mt-3">
       <div className="h-2 overflow-hidden rounded-full bg-canvas">

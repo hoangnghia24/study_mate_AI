@@ -1,5 +1,7 @@
 import { Router } from "express";
 import type { Types } from "mongoose";
+import { replyWithAi } from "../ai/aiTask.js";
+import { assertTurnActive } from "../ai/queue.js";
 import { answerQuestion, FLASHCARD_COUNT, generateFlashcards } from "../ai/index.js";
 import { FlashcardDeck } from "../models/FlashcardDeck.js";
 import { NoteQuestion } from "../models/NoteQuestion.js";
@@ -53,14 +55,17 @@ noteToolsRouter.post("/:id/flashcards", aiRateLimit, async (req, res) => {
   const me = req.user!._id;
   const note = await findReadableNote(String(req.params.id), me);
   assertLongEnough(note);
-  const { cards, model } = await generateFlashcards(noteText(note.content), count);
-  await assertNoteStillExists(note._id);
-  const deck = await FlashcardDeck.findOneAndUpdate(
-    { note: note._id, owner: me },
-    { cards, model },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
-  );
-  res.status(201).json({ data: deckJson(deck) });
+  await replyWithAi(req, res, { kind: "flashcards", title: note.title, noteId: String(note._id) }, async () => {
+    const { cards, model } = await generateFlashcards(noteText(note.content), count);
+    await assertNoteStillExists(note._id);
+    assertTurnActive();
+    const deck = await FlashcardDeck.findOneAndUpdate(
+      { note: note._id, owner: me },
+      { cards, model },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    return { status: 201, data: deckJson(deck) };
+  });
 });
 
 const CARD_MAX = 100;
@@ -145,18 +150,21 @@ noteToolsRouter.post("/:id/questions", aiRateLimit, async (req, res) => {
   const me = req.user!._id;
   const note = await findReadableNote(String(req.params.id), me);
   assertLongEnough(note);
-  const { answer, found, quotes, model } = await answerQuestion(noteText(note.content), question);
-  await assertNoteStillExists(note._id);
-  const item = await NoteQuestion.create({
-    note: note._id,
-    owner: me,
-    question,
-    answer,
-    found,
-    quotes: quotes.map((text) => ({ noteId: String(note._id), text })),
-    model,
+  await replyWithAi(req, res, { kind: "question", title: question, noteId: String(note._id) }, async () => {
+    const { answer, found, quotes, model } = await answerQuestion(noteText(note.content), question);
+    await assertNoteStillExists(note._id);
+    assertTurnActive();
+    const item = await NoteQuestion.create({
+      note: note._id,
+      owner: me,
+      question,
+      answer,
+      found,
+      quotes: quotes.map((text) => ({ noteId: String(note._id), text })),
+      model,
+    });
+    return { status: 201, data: toJson(item) };
   });
-  res.status(201).json({ data: toJson(item) });
 });
 
 /** Xóa lịch sử hỏi đáp của mình trên ghi chú này. */

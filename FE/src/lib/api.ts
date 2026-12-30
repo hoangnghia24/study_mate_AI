@@ -160,15 +160,19 @@ export type Exam = Omit<ExamSummary, "notes"> & {
   >)[];
 };
 
-/** Việc chạy nền (tạo quiz lớn, nhập tài liệu, lập lộ trình, tìm hiểu thêm trên mạng). */
+/** Việc AI đang chờ, đang chạy hoặc vừa xong. Việc ngắn (tóm tắt, thẻ, hỏi đáp...) chỉ có ở đây khi phải chờ lâu. */
 export type Job = {
   id: string;
-  kind: "quiz" | "import" | "roadmap" | "explore";
+  kind: "quiz" | "import" | "roadmap" | "explore" | "summary" | "flashcards" | "question" | "shortQuiz" | "topics";
   title: string;
   status: "running" | "done" | "failed";
   message: string;
+  /** Số việc AI phải xong trước việc này; 0 = đang chạy hoặc đã xong. */
+  ahead: number;
   progress: number;
   noteId: string | null;
+  /** Có khi hỏi AI theo môn. */
+  subjectId?: string | null;
   quizId: string | null;
   roadmapId?: string | null;
   /** Chỉ có ở việc nhập tài liệu. "extract": kết quả chờ người học xem, sửa rồi tự lưu. */
@@ -429,7 +433,6 @@ const messages: Record<string, string> = {
   FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
   CANNOT_CHANGE_SELF: "Không thể khóa, đổi quyền hoặc xóa chính tài khoản của bạn.",
   PDF_UNREADABLE: "Không đọc được file PDF (file hỏng hoặc có mật khẩu).",
-  QUIZ_BUSY: "Máy chủ đang tạo nhiều quiz lớn, hãy thử lại sau ít phút.",
   INTERNAL_ERROR: "Máy chủ gặp lỗi. Hãy thử lại sau.",
   NETWORK_ERROR: "Không kết nối được máy chủ.",
 };
@@ -455,10 +458,43 @@ export const LOGGED_OUT_EVENT = "studymate:logged-out";
 /** Phát ra khi backend trả 403 FORBIDDEN (ví dụ admin vừa đổi quyền tài khoản), để tải lại quyền. */
 export const ROLE_CHECK_EVENT = "studymate:role-check";
 
+/** Phát ra khi có việc AI phải chờ, để danh sách việc nền tải lại. */
+export const AI_WAIT_EVENT = "studymate:ai-wait";
+const AI_POLL_MS = 2000;
+
+type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal };
+type WaitingTask = { aiTask: { id: string; message: string; ahead: number } };
+
+/**
+ * Gọi REST API. Việc AI phải chờ tới lượt hoặc chạy lâu thì backend trả `aiTask` thay cho kết quả:
+ * hàm này tự hỏi lại tới khi có kết quả thật, và báo tình trạng chờ qua `onWait`.
+ */
 export async function api<T, M = ListMeta>(
   path: string,
-  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  { onWait, ...options }: RequestOptions & { onWait?: (message: string) => void } = {},
 ): Promise<{ data: T; meta?: M }> {
+  let result = await request<T | WaitingTask, M>(path, options);
+  let failures = 0;
+  let announced = false;
+  for (;;) {
+    const task = (result.data as Partial<WaitingTask> | null | undefined)?.aiTask;
+    if (!task) return result as { data: T; meta?: M };
+    onWait?.(task.message);
+    if (!announced) window.dispatchEvent(new Event(AI_WAIT_EVENT));
+    announced = true;
+    await new Promise((resolve) => setTimeout(resolve, AI_POLL_MS));
+    if (options.signal?.aborted) throw new ApiError("ABORTED", "Đã hủy chờ.");
+    try {
+      result = await request<T | WaitingTask, M>(`/jobs/tasks/${task.id}`, { signal: options.signal });
+      failures = 0;
+    } catch (error) {
+      // Mạng chập chờn thì thử lại vài lần trước khi báo lỗi.
+      if (!(error instanceof ApiError && error.code === "NETWORK_ERROR") || ++failures >= 5) throw error;
+    }
+  }
+}
+
+async function request<T, M>(path: string, options: RequestOptions): Promise<{ data: T; meta?: M }> {
   // FormData (tải file) gửi nguyên, trình duyệt tự đặt Content-Type multipart.
   const isForm = options.body instanceof FormData;
   const headers: Record<string, string> = {};

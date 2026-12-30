@@ -5,7 +5,7 @@ import type { Imports } from "@/lib/useImports";
 
 /** Dung lượng tối đa, khớp PDF_MAX_MB ở backend. */
 const MAX_MB = 50;
-/** Số tài liệu mỗi lần thêm, khớp độ dài hàng đợi ở backend. */
+/** Số tài liệu mỗi lần thêm; backend nhận tối đa 20 việc AI đang chờ của mỗi người. */
 const MAX_ITEMS = 10;
 
 type Mode = "file" | "link";
@@ -123,13 +123,13 @@ export function PdfImport({ imports }: { imports: Imports }) {
           {jobs.map((job) => (
             <li key={job.id} className="rounded-lg border border-line px-3 py-2 text-sm">
               <Row name={job.title} onDrop={() => void imports.dropJob(job.id)} />
-              {job.status === "running" && (
+              {job.status === "running" && job.ahead === 0 && (
                 <div className="my-1.5 h-1.5 overflow-hidden rounded-full bg-primary-soft">
                   <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${Math.max(3, job.progress)}%` }} />
                 </div>
               )}
               <p className={`text-xs ${job.status === "failed" ? "text-danger" : "text-muted"}`}>
-                {job.message}{job.status === "running" && ` (${job.progress}%)`}
+                {job.message}{job.status === "running" && job.ahead === 0 && ` (${job.progress}%)`}
               </p>
             </li>
           ))}
@@ -149,7 +149,7 @@ export function PdfImport({ imports }: { imports: Imports }) {
         </ul>
       )}
       {waiting > 0 && (
-        <p className="text-xs text-muted">AI đọc lần lượt từng tài liệu, tài liệu dài có thể mất 5–15 phút. Bạn cứ sang trang khác, khi xong sẽ có thông báo.</p>
+        <p className="text-xs text-muted">AI làm lần lượt từng việc, tài liệu dài có thể mất 5–15 phút. Bạn cứ sang trang khác, khi xong sẽ có thông báo.</p>
       )}
     </section>
   );

@@ -5,14 +5,13 @@
  */
 import { randomUUID } from "node:crypto";
 import { AiError, type QuestionType } from "../ai/index.js";
+import { assertQueueRoom, assertTurnActive, cancelTurn, inAiTurn, withQueue } from "../ai/queue.js";
 import { generateMixedQuiz } from "../ai/questionTypes.js";
 import type { QuizFocus } from "../ai/topics.js";
 import { Quiz } from "../models/Quiz.js";
 import { ApiError } from "../utils/http.js";
 import { assertNoteStillExists } from "../utils/noteGuards.js";
 
-/** Số job quiz chạy cùng lúc tối đa (GPU chỉ chạy lần lượt, nhiều job chỉ thêm chờ). */
-const MAX_RUNNING_JOBS = 3;
 /** Giữ kết quả job 1 giờ rồi xóa khỏi bộ nhớ. */
 const KEEP_MS = 60 * 60 * 1000;
 
@@ -37,25 +36,25 @@ type QuizInput = { ownerId: string; noteId: string; noteTitle: string; content: 
 
 const jobs = new Map<string, QuizJob>();
 const jobOwners = new Map<string, string>();
-let running = 0;
 
 export function getQuizJob(id: string, ownerId: string) {
-  return jobOwners.get(id) === ownerId ? (jobs.get(id) ?? null) : null;
+  const job = jobOwners.get(id) === ownerId ? jobs.get(id) : null;
+  return job ? withQueue(job) : null;
 }
 
-export const listQuizJobs = (ownerId: string) => [...jobs.values()].filter((job) => jobOwners.get(job.id) === ownerId);
+export const listQuizJobs = (ownerId: string) => [...jobs.values()].filter((job) => jobOwners.get(job.id) === ownerId).map(withQueue);
 
+/** Bỏ khỏi danh sách; đang chờ hoặc đang chạy thì hủy. */
 export function removeQuizJob(id: string, ownerId: string) {
   if (jobOwners.get(id) === ownerId) {
     jobs.delete(id);
     jobOwners.delete(id);
+    cancelTurn(id);
   }
 }
 
 export function startQuizJob(input: QuizInput): QuizJob {
-  if (running >= MAX_RUNNING_JOBS) {
-    throw new ApiError(429, "QUIZ_BUSY", "Máy chủ đang tạo nhiều quiz lớn, hãy thử lại sau ít phút.");
-  }
+  assertQueueRoom(input.ownerId);
   const job: QuizJob = {
     id: randomUUID(),
     noteId: input.noteId,
@@ -71,24 +70,13 @@ export function startQuizJob(input: QuizInput): QuizJob {
   };
   jobs.set(job.id, job);
   jobOwners.set(job.id, input.ownerId);
-  running++;
   void runJob(job, input);
-  return job;
+  return withQueue(job);
 }
 
 async function runJob(job: QuizJob, input: QuizInput) {
   try {
-    const { questions, model } = await generateMixedQuiz(input.content, input.count, input.types, input.focus, (done) => {
-      job.progress = Math.round((95 * done) / input.count);
-      job.message = `AI đang tạo câu hỏi (${done}/${input.count})...`;
-    });
-    await assertNoteStillExists(input.noteId);
-    const quiz = await Quiz.create({ note: input.noteId, owner: input.ownerId, questions, model, focusTopics: input.focus.topics });
-    const message =
-      questions.length < input.count
-        ? `Ghi chú chỉ đủ ý cho ${questions.length} câu hỏi khác nhau, AI đã tạo ${questions.length}/${input.count} câu.`
-        : "Hoàn tất!";
-    Object.assign(job, { status: "done", progress: 100, message, created: questions.length, quizId: String(quiz._id) });
+    await inAiTurn({ id: job.id, ownerId: input.ownerId }, () => createQuiz(job, input));
   } catch (error) {
     const known = error instanceof AiError || error instanceof ApiError;
     job.status = "failed";
@@ -98,10 +86,24 @@ async function runJob(job: QuizJob, input: QuizInput) {
     };
     job.message = job.error.message;
   } finally {
-    running--;
     setTimeout(() => {
       jobs.delete(job.id);
       jobOwners.delete(job.id);
     }, KEEP_MS).unref();
   }
+}
+
+async function createQuiz(job: QuizJob, input: QuizInput) {
+  const { questions, model } = await generateMixedQuiz(input.content, input.count, input.types, input.focus, (done) => {
+    job.progress = Math.round((95 * done) / input.count);
+    job.message = `AI đang tạo câu hỏi (${done}/${input.count})...`;
+  });
+  await assertNoteStillExists(input.noteId);
+  assertTurnActive();
+  const quiz = await Quiz.create({ note: input.noteId, owner: input.ownerId, questions, model, focusTopics: input.focus.topics });
+  const message =
+    questions.length < input.count
+      ? `Ghi chú chỉ đủ ý cho ${questions.length} câu hỏi khác nhau, AI đã tạo ${questions.length}/${input.count} câu.`
+      : "Hoàn tất!";
+  Object.assign(job, { status: "done", progress: 100, message, created: questions.length, quizId: String(quiz._id) });
 }

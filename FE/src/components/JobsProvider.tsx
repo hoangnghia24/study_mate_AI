@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, Job } from "@/lib/api";
+import { AI_WAIT_EVENT, api, Job } from "@/lib/api";
 import { useToast } from "./ToastProvider";
 
 const POLL_MS = 3000;
@@ -30,6 +30,11 @@ const JOB_TEXT = {
   import: { label: "📄 ", done: "Đã đọc xong", open: "Mở ghi chú" },
   roadmap: { label: "🗺 Lộ trình: ", done: "Đã lập xong lộ trình", open: "Mở lộ trình" },
   explore: { label: "🌐 Tìm hiểu thêm: ", done: "Đã tìm hiểu thêm về", open: "Xem kết quả" },
+  summary: { label: "✨ Tóm tắt: ", done: "Đã tóm tắt xong", open: "Xem tóm tắt" },
+  flashcards: { label: "🃏 Thẻ ghi nhớ: ", done: "Đã tạo xong thẻ ghi nhớ cho", open: "Ôn thẻ" },
+  question: { label: "💬 Hỏi AI: ", done: "AI đã trả lời câu", open: "Xem câu trả lời" },
+  shortQuiz: { label: "📋 Quiz: ", done: "Đã tạo xong quiz", open: "Làm bài" },
+  topics: { label: "📉 Xếp chủ đề: ", done: "Đã xếp xong chủ đề cho", open: "Xem phần yếu" },
 } satisfies Record<Job["kind"], object>;
 
 /** Tài liệu đã đọc nhưng chưa lưu: mở form ghi chú thì nội dung tự được chèn để người học sửa. */
@@ -39,16 +44,21 @@ function jobHref(job: Job) {
   if (job.quizId) return `/quizzes/${job.quizId}`;
   if (job.roadmapId) return `/roadmaps/${job.roadmapId}`;
   if (isDraftImport(job)) return job.targetNoteId ? `/notes/${job.targetNoteId}/edit` : "/notes/new";
-  return job.kind === "import" && job.noteId ? `/notes/${job.noteId}` : null;
+  if (job.kind === "flashcards") return `/notes/${job.noteId}/flashcards`;
+  if (job.kind === "topics") return `/review/weak?noteId=${job.noteId}`;
+  if (job.subjectId) return "/ask";
+  return job.noteId && job.kind !== "quiz" ? `/notes/${job.noteId}` : null;
 }
 
-/** Theo dõi việc chạy nền (tạo quiz lớn, nhập tài liệu) ở mọi trang và báo khi xong. */
+/** Theo dõi việc AI đang chờ và đang chạy ở mọi trang và báo khi xong. */
 export function JobsProvider({ children }: { children: React.ReactNode }) {
   const toast = useToast();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [doneCount, setDoneCount] = useState(0);
   const latest = useRef<Job[]>([]);
   const watched = useRef(new Set<string>());
+  /** Việc người dùng vừa hủy hoặc bỏ khỏi danh sách, không báo là bị gián đoạn. */
+  const removed = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
     let next: Job[];
@@ -64,7 +74,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
       const job = next.find((j) => j.id === old.id);
       if (job?.status === "running") continue;
       if (job?.status === "done") setDoneCount((n) => n + 1);
-      if (watched.current.has(old.id)) continue;
+      if (watched.current.has(old.id) || removed.current.has(old.id)) continue;
       if (job?.status === "done") toast(`${JOB_TEXT[job.kind].done} “${job.title}”.${isDraftImport(job) ? " Mở “Việc nền” để xem, sửa và lưu." : ""}`);
       else toast(job ? `“${job.title}”: ${job.message}` : `Việc “${old.title}” bị gián đoạn vì máy chủ khởi động lại.`, "error");
     }
@@ -75,9 +85,11 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
     // Không có việc nào chạy thì chỉ kiểm tra khi người dùng quay lại tab.
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
+    window.addEventListener(AI_WAIT_EVENT, onFocus);
     const timer = running ? setInterval(refresh, POLL_MS) : undefined;
     return () => {
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener(AI_WAIT_EVENT, onFocus);
       clearInterval(timer);
     };
   }, [running, refresh]);
@@ -88,7 +100,8 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const remove = useCallback(async (id: string) => {
-    await api(`/jobs/${id}`, { method: "DELETE" }).catch(() => {});
+    removed.current.add(id);
+    await api(`/jobs/${id}`, { method: "DELETE" }).catch(() => removed.current.delete(id));
     await refresh();
   }, [refresh]);
 
@@ -107,28 +120,43 @@ export function JobsMenu() {
   const { jobs, remove } = useJobs();
   const [open, setOpen] = useState(false);
   if (!jobs.length) return null;
-  const running = jobs.filter((job) => job.status === "running").length;
+  const active = jobs.filter((job) => job.status === "running");
+  const queued = active.filter((job) => job.ahead > 0).length;
+  const running = active.length - queued;
+  const status = [running && `Đang chạy ${running} việc`, queued && `${running ? "chờ" : "Đang chờ"} ${queued}`].filter(Boolean).join(", ");
+  // Việc đang chạy đứng trên cùng, rồi tới việc sắp tới lượt, cuối cùng là việc đã xong.
+  const sorted = [...active.sort((a, b) => a.ahead - b.ahead), ...jobs.filter((job) => job.status !== "running")];
+
+  function drop(job: Job) {
+    if (job.status === "running" && job.ahead === 0 && !confirm(`Dừng “${job.title}”? Phần AI đã làm sẽ bị bỏ.`)) return;
+    void remove(job.id);
+  }
 
   return (
     <div className="relative mr-auto md:mr-0">
       <button className="btn-outline px-3 py-1.5" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {running ? `⏳ Đang chạy ${running} việc` : `✓ Việc nền (${jobs.length})`}
+        {active.length ? `⏳ ${status}` : `✓ Việc nền (${jobs.length})`}
       </button>
       {open && (
         <div className="absolute left-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-3rem)] rounded-xl border border-line bg-white p-3 shadow-lg md:left-auto md:right-0">
-          <p className="mb-2 text-sm font-semibold">Việc AI đang làm</p>
+          <p className="text-sm font-semibold">Hàng đợi AI</p>
+          <p className="mb-2 text-xs text-muted">AI làm lần lượt từng việc, mỗi lúc một việc.</p>
           <ul className="max-h-80 space-y-2 overflow-y-auto">
-            {jobs.map((job) => {
+            {sorted.map((job) => {
               const href = jobHref(job);
               return (
                 <li key={job.id} className="rounded-lg border border-line p-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold wrap-anywhere">{JOB_TEXT[job.kind].label}{job.title}</span>
-                    {(job.status !== "running" || job.kind === "import") && (
-                      <button onClick={() => remove(job.id)} className="text-muted hover:text-danger" aria-label={`Bỏ “${job.title}” khỏi danh sách`}>✕</button>
-                    )}
+                    <button
+                      onClick={() => drop(job)}
+                      className="shrink-0 text-muted hover:text-danger"
+                      aria-label={job.status === "running" ? `Hủy “${job.title}”` : `Bỏ “${job.title}” khỏi danh sách`}
+                    >
+                      {job.status === "running" ? "✕ Hủy" : "✕"}
+                    </button>
                   </div>
-                  {job.status === "running" && (
+                  {job.status === "running" && job.ahead === 0 && (
                     <div className="my-1.5 h-1.5 overflow-hidden rounded-full bg-canvas">
                       <div className="h-full bg-primary transition-all" style={{ width: `${Math.max(3, job.progress)}%` }} />
                     </div>
