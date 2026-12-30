@@ -1,0 +1,25 @@
+{
+	admin off
+	auto_https off
+	# Tunnel chạy cùng máy: giữ X-Forwarded-For để backend thấy IP thật của người dùng.
+	servers {
+		trusted_proxies static 127.0.0.1/32 ::1/128
+	}
+}
+
+# Chỉ nghe trên máy này. Mở ra ngoài bằng tunnel HTTPS trỏ vào cổng 3000.
+http://:3000 {
+	bind 127.0.0.1
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:4000
+	}
+	# Ảnh trong ghi chú.
+	handle /files/* {
+		rewrite * /api/v1{uri}
+		reverse_proxy 127.0.0.1:4000
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3001
+	}
+}

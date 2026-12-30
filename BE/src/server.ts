@@ -15,9 +15,9 @@ async function startServer(): Promise<void> {
   // Dọn thùng rác lúc khởi động và mỗi ngày một lần.
   await purgeOldTrash();
   setInterval(() => purgeOldTrash().catch((error) => console.error("Could not purge trash:", error)), 24 * 60 * 60 * 1000).unref();
-  app.listen(config.port, () => {
-    console.log(`Study Mate API listening on http://localhost:${config.port}`);
-  });
+  const onListening = () => console.log(`Study Mate API listening on http://localhost:${config.port}`);
+  if (config.host) app.listen(config.port, config.host, onListening);
+  else app.listen(config.port, onListening);
 }
 
 startServer().catch((error: unknown) => {
