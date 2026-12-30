@@ -32,9 +32,13 @@ const JOB_TEXT = {
   explore: { label: "🌐 Tìm hiểu thêm: ", done: "Đã tìm hiểu thêm về", open: "Xem kết quả" },
 } satisfies Record<Job["kind"], object>;
 
+/** Tài liệu đã đọc nhưng chưa lưu: mở form ghi chú thì nội dung tự được chèn để người học sửa. */
+const isDraftImport = (job: Job) => job.kind === "import" && job.mode === "extract";
+
 function jobHref(job: Job) {
   if (job.quizId) return `/quizzes/${job.quizId}`;
   if (job.roadmapId) return `/roadmaps/${job.roadmapId}`;
+  if (isDraftImport(job)) return job.targetNoteId ? `/notes/${job.targetNoteId}/edit` : "/notes/new";
   return job.kind === "import" && job.noteId ? `/notes/${job.noteId}` : null;
 }
 
@@ -61,7 +65,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
       if (job?.status === "running") continue;
       if (job?.status === "done") setDoneCount((n) => n + 1);
       if (watched.current.has(old.id)) continue;
-      if (job?.status === "done") toast(`${JOB_TEXT[job.kind].done} “${job.title}”.`);
+      if (job?.status === "done") toast(`${JOB_TEXT[job.kind].done} “${job.title}”.${isDraftImport(job) ? " Mở “Việc nền” để xem, sửa và lưu." : ""}`);
       else toast(job ? `“${job.title}”: ${job.message}` : `Việc “${old.title}” bị gián đoạn vì máy chủ khởi động lại.`, "error");
     }
   }, [toast]);
@@ -120,7 +124,7 @@ export function JobsMenu() {
                 <li key={job.id} className="rounded-lg border border-line p-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold wrap-anywhere">{JOB_TEXT[job.kind].label}{job.title}</span>
-                    {job.status !== "running" && (
+                    {(job.status !== "running" || job.kind === "import") && (
                       <button onClick={() => remove(job.id)} className="text-muted hover:text-danger" aria-label={`Bỏ “${job.title}” khỏi danh sách`}>✕</button>
                     )}
                   </div>
@@ -132,7 +136,7 @@ export function JobsMenu() {
                   <p className={job.status === "failed" ? "text-danger" : "text-muted"}>{job.message}</p>
                   {job.status === "done" && href && (
                     <Link href={href} onClick={() => setOpen(false)} className="font-semibold text-primary">
-                      {JOB_TEXT[job.kind].open} →
+                      {isDraftImport(job) ? "Xem, sửa và lưu" : JOB_TEXT[job.kind].open} →
                     </Link>
                   )}
                 </li>

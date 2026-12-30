@@ -8,7 +8,7 @@
  *   đủ cho PDF 100–200 trang); sách dài hơn thì AI đọc 40 phần rải đều.
  * - AI rút ý chính từng phần (map). Nhiều phần thì gộp vài phần liền nhau thành ý chính của từng chương,
  *   rồi gộp các chương thành ý chính chung (reduce 2 tầng), để mỗi lần gọi AI không quá dài.
- * - Mỗi lúc chỉ xử lý 1 tài liệu để không làm quá tải laptop chạy Ollama; tối đa 3 tài liệu chờ.
+ * - Mỗi lúc chỉ xử lý 1 tài liệu để không làm quá tải laptop chạy Ollama; các tài liệu khác xếp hàng chờ.
  */
 import { randomUUID } from "node:crypto";
 import { escapeHtml, NOTE_TEXT_MAX, noteText, pointHtml } from "../utils/noteContent.js";
@@ -30,7 +30,7 @@ const MAX_SECTIONS = 8;
 /** Số trang trích chữ mỗi lần, sau đó nhường event loop. */
 const PAGES_PER_BATCH = 10;
 /** Số job tối đa đang chạy + đang chờ. */
-const MAX_JOBS_IN_QUEUE = 3;
+const MAX_JOBS_IN_QUEUE = 10;
 /** Giữ trạng thái job trong bộ nhớ 60 phút để frontend hỏi lại. */
 const JOB_TTL_MS = 60 * 60_000;
 const NOTE_MAX_CHARS = NOTE_TEXT_MAX;
@@ -214,14 +214,20 @@ export type ImportJob = {
   /** 0–100. */
   progress: number;
   noteId: string | null;
-  /** Chế độ "extract": nội dung ý chính để frontend chèn thêm vào ghi chú đang sửa (không tạo ghi chú mới). */
+  /** "extract": không tạo ghi chú mà trả ý chính để người học xem, sửa rồi tự lưu. */
+  mode: "create" | "extract";
+  /** Chế độ "extract": ghi chú đang sửa mà nội dung sẽ được chèn vào; null = ghi chú mới chưa lưu. */
+  targetNoteId: string | null;
+  /** Ba trường dưới chỉ có khi chế độ "extract" chạy xong: ý chính, tiêu đề AI gợi ý và nguồn để lưu cùng ghi chú. */
   content: string | null;
+  title: string | null;
+  source: NoteSource | null;
   error: { code: string; message: string } | null;
   createdAt: string;
 };
 
 /** Không có subjectId = chế độ "extract": chỉ trả nội dung, không tạo ghi chú. */
-type ImportInput = { ownerId: string; subjectId?: string; title?: string; source: FileSource | LinkSource };
+type ImportInput = { ownerId: string; subjectId?: string; targetNoteId?: string; title?: string; source: FileSource | LinkSource };
 type FileSource = { kind: FileKind; filePath: string; fileName: string };
 export type LinkSource = { kind: "youtube"; videoId: string; url: URL } | { kind: "web"; url: URL };
 
@@ -237,6 +243,7 @@ export function getImportJob(id: string, ownerId: string) {
 
 export const listImportJobs = (ownerId: string) => [...jobs.values()].filter((job) => jobOwners.get(job.id) === ownerId);
 
+/** Bỏ một tài liệu khỏi danh sách. Đang chờ hoặc đang đọc thì dừng ở bước kế tiếp (xem `update`). */
 export function removeImportJob(id: string, ownerId: string) {
   if (jobOwners.get(id) === ownerId) {
     jobs.delete(id);
@@ -257,7 +264,11 @@ export function startImportJob(input: ImportInput): ImportJob {
     message: jobsInQueue ? "Đang chờ tài liệu trước xử lý xong..." : "Chuẩn bị đọc tài liệu...",
     progress: 0,
     noteId: null,
+    mode: input.subjectId ? "create" : "extract",
+    targetNoteId: input.targetNoteId ?? null,
     content: null,
+    title: null,
+    source: null,
     error: null,
     createdAt: new Date().toISOString(),
   };
@@ -268,7 +279,15 @@ export function startImportJob(input: ImportInput): ImportJob {
   return job;
 }
 
+/** Người dùng đã bỏ tài liệu này trong lúc AI đang đọc. */
+class ImportCancelled extends Error {}
+
+function assertNotCancelled(job: ImportJob) {
+  if (!jobs.has(job.id)) throw new ImportCancelled();
+}
+
 function update(job: ImportJob, status: JobStatus, message: string, progress: number) {
+  assertNotCancelled(job);
   Object.assign(job, { status, message, progress: Math.round(progress) });
 }
 
@@ -328,6 +347,7 @@ async function runJob(job: ImportJob, input: ImportInput) {
   const startedAt = Date.now();
   const { source } = input;
   try {
+    assertNotCancelled(job);
     const { doc: pdf, origin } = await readSource(job, source);
 
     const { parts } = pdf;
@@ -380,7 +400,7 @@ async function runJob(job: ImportJob, input: ImportInput) {
       });
       job.noteId = String(note._id);
     } else {
-      job.content = content;
+      Object.assign(job, { content, title: result.title.slice(0, 150), source: origin });
     }
     update(job, "done", "Hoàn tất!", 100);
     console.log(
@@ -388,6 +408,7 @@ async function runJob(job: ImportJob, input: ImportInput) {
         `with ${result.model} in ${Math.round((Date.now() - startedAt) / 1000)}s.`,
     );
   } catch (error) {
+    if (error instanceof ImportCancelled) return;
     job.status = "failed";
     job.message = "Không xử lý được tài liệu.";
     if (error instanceof ApiError || error instanceof AiError) {

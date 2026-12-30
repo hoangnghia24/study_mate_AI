@@ -29,6 +29,9 @@ export type LoginSession = { id: string; current: boolean; userAgent: string; ip
 
 export type AiSummary = { points: string[]; generatedAt: string; model: string };
 
+/** Tài liệu AI đã đọc để tạo ghi chú; url chỉ có với video YouTube và trang web. */
+export type NoteSource = { kind: "pdf" | "docx" | "pptx" | "xlsx" | "youtube" | "web"; name: string; url: string | null };
+
 export type Note = {
   id: string;
   title: string;
@@ -41,8 +44,7 @@ export type Note = {
   /** Người được chia sẻ (chỉ có khi mình là chủ). */
   sharedWith: { id: string; name: string; email: string }[];
   fromPdf?: boolean;
-  /** Tài liệu AI đã đọc để tạo ghi chú; url chỉ có với video YouTube và trang web. */
-  source?: { kind: "pdf" | "docx" | "pptx" | "xlsx" | "youtube" | "web"; name: string; url: string | null } | null;
+  source?: NoteSource | null;
   aiSummary: AiSummary | null;
   createdAt: string;
   updatedAt: string;
@@ -169,6 +171,10 @@ export type Job = {
   noteId: string | null;
   quizId: string | null;
   roadmapId?: string | null;
+  /** Chỉ có ở việc nhập tài liệu. "extract": kết quả chờ người học xem, sửa rồi tự lưu. */
+  mode?: "create" | "extract";
+  /** Ghi chú đang sửa mà nội dung sẽ được chèn vào; null = ghi chú mới. */
+  targetNoteId?: string | null;
   createdAt: string;
 };
 
@@ -252,8 +258,10 @@ export type PdfImportJob = {
   message: string;
   progress: number;
   noteId: string | null;
-  /** Chỉ có khi tải PDF lúc sửa ghi chú (mode=extract): nội dung để chèn vào ghi chú. */
+  /** Ba trường dưới có khi mode=extract và đã đọc xong: ý chính để chèn, tiêu đề AI gợi ý, nguồn tài liệu. */
   content: string | null;
+  title: string | null;
+  source: NoteSource | null;
   error: { code: string; message: string } | null;
 };
 

@@ -1,17 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { api, ApiError, codeText, errorText, PdfImportJob } from "@/lib/api";
-import { useJobs } from "./JobsProvider";
-import { useSubjects } from "./SubjectsProvider";
-import { useToast } from "./ToastProvider";
+import { FormEvent, useRef, useState } from "react";
+import type { Imports } from "@/lib/useImports";
 
 /** Dung lượng tối đa, khớp PDF_MAX_MB ở backend. */
 const MAX_MB = 50;
-const POLL_MS = 2000;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Số tài liệu mỗi lần thêm, khớp độ dài hàng đợi ở backend. */
+const MAX_ITEMS = 10;
 
 type Mode = "file" | "link";
 const TABS: { mode: Mode; label: string }[] = [
@@ -20,113 +15,45 @@ const TABS: { mode: Mode; label: string }[] = [
 ];
 
 /**
- * Nhập tài liệu: tải file (PDF, Word, PowerPoint, Excel) hoặc dán link (video YouTube, trang web).
- * AI đọc và ghi các ý chính thành một ghi chú mới.
- * Khi sửa ghi chú (có `onExtracted`): không tạo ghi chú mới mà trả nội dung để chèn thêm vào ghi chú đang sửa.
- * Tài liệu được backend xử lý nền; ở đây hỏi tiến độ mỗi 2 giây cho tới khi xong.
+ * Chèn tài liệu vào ghi chú đang soạn: file (PDF, Word, PowerPoint, Excel) hoặc link (video YouTube, trang web).
+ * Thêm được nhiều tài liệu một lượt và nhiều lần. AI đọc xong tài liệu nào thì ý chính được chèn vào cuối nội dung,
+ * người học sửa rồi tự bấm “Lưu ghi chú”.
  */
-export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => void } = {}) {
-  const appendMode = Boolean(onExtracted);
-  const router = useRouter();
-  const { subjects } = useSubjects();
-  const toast = useToast();
-  const { refresh: refreshJobs, watch } = useJobs();
+export function PdfImport({ imports }: { imports: Imports }) {
   const [mode, setMode] = useState<Mode>("file");
-  const [url, setUrl] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  // Đổi key để làm trống ô chọn file sau khi nhập xong; không đổi lúc vừa chọn, nếu không tên file biến mất.
-  const [fileInputKey, setFileInputKey] = useState(0);
-  const [subjectId, setSubjectId] = useState("");
-  const [title, setTitle] = useState("");
+  const [links, setLinks] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [job, setJob] = useState<PdfImportJob | null>(null);
-  // Dừng hỏi tiến độ khi rời trang (job vẫn chạy tiếp ở backend).
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  async function waitForJob(id: string): Promise<PdfImportJob | null> {
-    let failures = 0;
-    while (active.current) {
-      await sleep(POLL_MS);
-      try {
-        const current = (await api<PdfImportJob>(`/notes/import-pdf/${id}`)).data;
-        failures = 0;
-        setJob(current);
-        if (current.status === "done" || current.status === "failed") return current;
-      } catch (e) {
-        // Mạng chập chờn thì thử lại vài lần trước khi báo lỗi.
-        if (++failures >= 5 || (e instanceof ApiError && e.code === "JOB_NOT_FOUND")) throw e;
-      }
-    }
-    return null;
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (mode === "file" && !file) return setError("Hãy chọn một file PDF, Word, PowerPoint hoặc Excel.");
-    if (mode === "link" && !url.trim()) return setError("Hãy dán link video YouTube hoặc trang web.");
-    if (!appendMode && !subjectId) return setError("Hãy chọn môn học.");
-    if (mode === "file" && file && file.size > MAX_MB * 1024 * 1024) return setError(`File tối đa ${MAX_MB} MB.`);
-
-    const options: Record<string, string> = appendMode ? { mode: "extract" } : { subjectId, ...(title.trim() && { title: title.trim() }) };
-    let request: { path: string; body: unknown };
-    if (mode === "file" && file) {
-      const form = new FormData();
-      form.append("file", file);
-      for (const [name, value] of Object.entries(options)) form.append(name, value);
-      request = { path: "/notes/import-pdf", body: form };
-    } else {
-      request = { path: "/notes/import-url", body: { url: url.trim(), ...options } };
-    }
-
+  function addFiles(files: File[]) {
     setError("");
-    setLoading(true);
-    setJob(null);
-    let unwatch = () => {};
-    try {
-      const started = (await api<PdfImportJob>(request.path, { method: "POST", body: request.body })).data;
-      setJob(started);
-      unwatch = watch(started.id); // trang này tự báo khi xong
-      void refreshJobs();
-      const finished = await waitForJob(started.id);
-      // Rời trang khi AI chưa đọc xong: từ đây việc nền báo ở đầu trang.
-      if (!finished) return unwatch();
-      if (finished.status === "done" && onExtracted && finished.content) {
-        onExtracted(finished.content);
-        toast("Đã thêm ý chính của tài liệu vào nội dung. Bấm “Lưu ghi chú” để lưu.");
-        setFile(null);
-        setFileInputKey((k) => k + 1);
-        setUrl("");
-        setJob(null);
-        setLoading(false);
-        return;
-      }
-      if (finished.status === "done" && finished.noteId) {
-        toast("AI đã đọc xong tài liệu và tạo ghi chú.");
-        return router.push(`/notes/${finished.noteId}`);
-      }
-      const failure = finished.error ?? { code: "INTERNAL_ERROR", message: "Đã xảy ra lỗi." };
-      setError(codeText(failure.code, failure.message));
-      setLoading(false);
-    } catch (e) {
-      const details = e instanceof ApiError ? e.details : null;
-      setError(details ? Object.values(details).join(" ") : errorText(e));
-      setLoading(false);
-    }
+    if (!files.length) return;
+    if (files.length > MAX_ITEMS) return setError(`Mỗi lần thêm tối đa ${MAX_ITEMS} file.`);
+    const tooBig = files.filter((file) => file.size > MAX_MB * 1024 * 1024);
+    if (tooBig.length) setError(`File tối đa ${MAX_MB} MB, chưa thêm: ${tooBig.map((file) => file.name).join(", ")}.`);
+    void imports.add(files.filter((file) => !tooBig.includes(file)).map((file) => ({ file })));
   }
+
+  function addLinks(event: FormEvent) {
+    event.preventDefault();
+    const urls = [...new Set(links.split(/\s+/).filter(Boolean))];
+    if (!urls.length) return setError("Hãy dán link video YouTube hoặc trang web.");
+    if (urls.length > MAX_ITEMS) return setError(`Mỗi lần thêm tối đa ${MAX_ITEMS} link.`);
+    setError("");
+    setLinks("");
+    void imports.add(urls.map((url) => ({ url })));
+  }
+
+  const { jobs, uploads, inserted } = imports;
+  const waiting = jobs.filter((job) => job.status !== "failed").length + uploads.length;
 
   return (
-    <form onSubmit={submit} className="card mb-6 space-y-4 p-6">
+    <section aria-label="Chèn nội dung từ tài liệu" className="card mb-6 space-y-4 p-6">
       <div>
-        <h2 className="text-lg font-semibold">📄 {appendMode ? "Thêm nội dung từ tài liệu" : "Tạo ghi chú từ tài liệu"}</h2>
-        {appendMode && <p className="text-sm text-muted">Ý chính của tài liệu sẽ được chèn vào cuối nội dung bên dưới, bạn xem lại rồi bấm “Lưu ghi chú”.</p>}
-        <p className="text-sm text-muted">AI đọc tài liệu rồi ghi ý chính của cả tài liệu và từng phần{appendMode ? "." : " thành một ghi chú mới."}</p>
+        <h2 className="text-lg font-semibold">📄 Chèn nội dung từ tài liệu</h2>
+        <p className="text-sm text-muted">
+          AI đọc từng tài liệu rồi chèn ý chính vào cuối nội dung bên dưới. Bạn thêm được nhiều file và link, sửa lại nội dung, rồi bấm “Lưu ghi chú” để chốt.
+        </p>
       </div>
       <div role="tablist" aria-label="Nguồn tài liệu" className="flex flex-wrap gap-2">
         {TABS.map((tab) => (
@@ -135,82 +62,104 @@ export function PdfImport({ onExtracted }: { onExtracted?: (content: string) => 
             type="button"
             role="tab"
             aria-selected={mode === tab.mode}
-            disabled={loading}
             onClick={() => {
               setMode(tab.mode);
               setError("");
             }}
-            className={`rounded-lg px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60 ${mode === tab.mode ? "bg-primary-soft text-primary" : "text-muted hover:bg-canvas"}`}
+            className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${mode === tab.mode ? "bg-primary-soft text-primary" : "text-muted hover:bg-canvas"}`}
           >
             {tab.label}
           </button>
         ))}
       </div>
-      <div className={appendMode ? "" : "grid gap-4 sm:grid-cols-2"}>
-        {/* Chỉ ẩn ô chọn file khi sang tab link, để quay lại vẫn thấy tên file đã chọn. */}
-        <div hidden={mode !== "file"}>
-            <label htmlFor="import-file" className="mb-1 block text-sm font-semibold">File tài liệu *</label>
-            <input
-              id="import-file"
-              key={fileInputKey}
-              type="file"
-              accept=".pdf,.docx,.pptx,.xlsx"
-              className="input"
-              disabled={loading}
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-            <p className="mt-1 text-xs text-muted">
-              PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), tối đa {MAX_MB} MB. PDF ảnh scan đọc được nhưng chậm hơn. Tài liệu quá dài (trên khoảng 200 trang) thì AI đọc các đoạn rải đều.
-            </p>
-        </div>
-        {mode === "link" && (
-          <div>
-            <label htmlFor="import-url" className="mb-1 block text-sm font-semibold">Link video hoặc trang web *</label>
-            <input
-              id="import-url"
-              inputMode="url"
-              className="input"
-              value={url}
-              maxLength={2000}
-              disabled={loading}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=..."
-            />
-            <p className="mt-1 text-xs text-muted">
-              Video YouTube cần có phụ đề (nút CC), kể cả phụ đề tự động. Trang web cần xem được mà không phải đăng nhập.
-            </p>
-          </div>
-        )}
-        {!appendMode && <div>
-          <label htmlFor="import-subject" className="mb-1 block text-sm font-semibold">Môn học *</label>
-          <select id="import-subject" className="input" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
-            <option value="">Chọn môn học</option>
-            {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </div>}
-      </div>
-      {!appendMode && <div>
-        <label htmlFor="import-title" className="mb-1 block text-sm font-semibold">Tiêu đề (để trống thì AI tự đặt)</label>
-        <input id="import-title" className="input" value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} placeholder="Ví dụ: Chương 3 - Mạng máy tính" />
-      </div>}
-      {loading && (
-        <div className="space-y-1">
-          <div className="h-2 overflow-hidden rounded-full bg-primary-soft">
-            <div
-              className="h-full rounded-full bg-primary transition-all duration-500"
-              style={{ width: `${Math.max(3, job?.progress ?? 0)}%` }}
-            />
-          </div>
-          <p className="text-sm text-muted">
-            {job ? `${job.message} (${job.progress}%)` : (mode === "file" ? "Đang tải file lên..." : "Đang gửi link...")}
+      {mode === "file" ? (
+        <div>
+          <input
+            ref={fileInput}
+            id="import-file"
+            type="file"
+            multiple
+            accept=".pdf,.docx,.pptx,.xlsx"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="File tài liệu"
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])];
+              e.target.value = ""; // chọn lại đúng file cũ vẫn được
+              addFiles(files);
+            }}
+          />
+          <button type="button" className="btn-primary" onClick={() => fileInput.current?.click()}>+ Chọn file</button>
+          <p className="mt-2 text-xs text-muted">
+            Chọn được nhiều file cùng lúc: PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), mỗi file tối đa {MAX_MB} MB. PDF ảnh scan đọc được nhưng chậm hơn. Tài liệu quá dài (trên khoảng 200 trang) thì AI đọc các đoạn rải đều.
           </p>
         </div>
+      ) : (
+        <form onSubmit={addLinks}>
+          <label htmlFor="import-url" className="mb-1 block text-sm font-semibold">Link video hoặc trang web (mỗi link một dòng)</label>
+          <textarea
+            id="import-url"
+            rows={3}
+            className="input"
+            value={links}
+            onChange={(e) => setLinks(e.target.value)}
+            placeholder={"https://www.youtube.com/watch?v=...\nhttps://vi.wikipedia.org/wiki/..."}
+          />
+          <p className="mb-3 mt-1 text-xs text-muted">
+            Video YouTube cần có phụ đề (nút CC), kể cả phụ đề tự động. Trang web cần xem được mà không phải đăng nhập.
+          </p>
+          <button className="btn-primary">+ Thêm link</button>
+        </form>
       )}
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
-      <div className="flex items-center justify-end gap-3">
-        {loading && <span className="text-sm text-muted">{appendMode ? "Tài liệu dài có thể mất 5–15 phút, bạn hãy để trang này mở." : "Tài liệu dài có thể mất 5–15 phút. Bạn cứ sang trang khác, khi xong sẽ có thông báo."}</span>}
-        <button className="btn-primary" disabled={loading}>{loading ? "Đang phân tích..." : appendMode ? "✨ Phân tích và thêm vào ghi chú" : "✨ Phân tích tài liệu"}</button>
-      </div>
-    </form>
+      {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
+      {(jobs.length > 0 || uploads.length > 0 || inserted.length > 0) && (
+        <ul aria-label="Tài liệu đã thêm" className="space-y-2">
+          {inserted.map((item) => (
+            <li key={item.id} className="rounded-lg border border-line px-3 py-2 text-sm">
+              <span className="font-semibold wrap-anywhere">{item.name}</span>
+              <span className="block text-xs text-success">✓ Đã chèn vào nội dung bên dưới</span>
+            </li>
+          ))}
+          {jobs.map((job) => (
+            <li key={job.id} className="rounded-lg border border-line px-3 py-2 text-sm">
+              <Row name={job.title} onDrop={() => void imports.dropJob(job.id)} />
+              {job.status === "running" && (
+                <div className="my-1.5 h-1.5 overflow-hidden rounded-full bg-primary-soft">
+                  <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${Math.max(3, job.progress)}%` }} />
+                </div>
+              )}
+              <p className={`text-xs ${job.status === "failed" ? "text-danger" : "text-muted"}`}>
+                {job.message}{job.status === "running" && ` (${job.progress}%)`}
+              </p>
+            </li>
+          ))}
+          {uploads.map((upload) => (
+            <li key={upload.key} className="rounded-lg border border-line px-3 py-2 text-sm">
+              <Row name={upload.name} onDrop={upload.error ? () => imports.dropUpload(upload.key) : undefined} />
+              {upload.error ? (
+                <p className="text-xs text-danger">
+                  {upload.error}{" "}
+                  <button type="button" onClick={() => imports.retry(upload)} className="font-semibold underline">Thử lại</button>
+                </p>
+              ) : (
+                <p className="text-xs text-muted">Đang gửi...</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {waiting > 0 && (
+        <p className="text-xs text-muted">AI đọc lần lượt từng tài liệu, tài liệu dài có thể mất 5–15 phút. Bạn cứ sang trang khác, khi xong sẽ có thông báo.</p>
+      )}
+    </section>
+  );
+}
+
+function Row({ name, onDrop }: { name: string; onDrop?: () => void }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="font-semibold wrap-anywhere">{name}</span>
+      {onDrop && <button type="button" onClick={onDrop} className="shrink-0 text-xs text-muted hover:text-danger" aria-label={`Bỏ tài liệu “${name}”`}>✕ Bỏ</button>}
+    </div>
   );
 }

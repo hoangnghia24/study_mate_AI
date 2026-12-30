@@ -205,7 +205,7 @@ Chưa đăng nhập trả 401 `UNAUTHORIZED`, tài khoản bị khóa trả 403 
 | GET, POST | `/subjects` | Danh sách / tạo môn học (của riêng mình) |
 | PUT, DELETE | `/subjects/:id` | Sửa / xóa môn học (409 `SUBJECT_IN_USE` nếu còn ghi chú) |
 | GET, POST | `/notes` | Danh sách (`scope=mine|shared|trash`, `subjectId`, `q`, `page`, `limit`) / tạo ghi chú |
-| POST | `/notes/import-pdf` | Tải PDF, `.docx`, `.pptx`, `.xlsx` (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền. `mode=extract` (dùng khi sửa ghi chú): không cần `subjectId`, job trả `content` để chèn vào ghi chú thay vì tạo ghi chú mới |
+| POST | `/notes/import-pdf` | Tải PDF, `.docx`, `.pptx`, `.xlsx` (multipart: `file`, `subjectId`, `title?`, tối đa 50 MB), trả 202 kèm job xử lý nền. `mode=extract` (web dùng): không cần `subjectId`, không tạo ghi chú mà job trả `content`, `title`, `source` để người học sửa rồi lưu bằng `POST /notes` (kèm `sources`); `targetNoteId?` là ghi chú đang sửa |
 | POST | `/notes/import-url` | Nhập từ link video YouTube hoặc trang web: `{url, subjectId, title?, mode?}`, trả 202 kèm job như trên |
 | GET | `/notes/import-pdf/:jobId` | Tiến độ job của cả hai cách nhập (`status`, `progress`, `message`, `noteId` hoặc `content` khi xong) |
 | POST | `/files/images` | Tải ảnh lên để chèn vào ghi chú (multipart `file`), trả `{url}`; `GET /files/:name` xem ảnh |
@@ -266,6 +266,10 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 
 ## Nguồn tài liệu
 
+Ở trang tạo hoặc sửa ghi chú, thêm được nhiều file và link một lượt (tối đa 10) và thêm tiếp bất cứ lúc nào. AI đọc lần lượt, xong tài liệu nào
+thì chèn ý chính vào cuối nội dung đang soạn. Ghi chú **chỉ được tạo khi người học bấm "Lưu ghi chú"**, nên sửa thoải mái trước khi chốt.
+Rời trang thì AI vẫn đọc; mở lại từ nút việc nền trong vòng 60 phút. Nút "Bỏ" dừng tài liệu đang chờ hoặc đang đọc.
+
 | Nguồn | AI đọc gì | Giới hạn |
 | --- | --- | --- |
 | PDF | Chữ của mọi trang; trang scan thì nhận dạng chữ trong ảnh | 50 MB, xem mục "PDF nặng" |
@@ -276,7 +280,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 | Trang web | Bài viết chính, bỏ menu và quảng cáo | 5 MB, xem được mà không cần đăng nhập hay JavaScript |
 
 - File `.doc`, `.ppt`, `.xls` đời cũ hoặc có mật khẩu: mở bằng Office rồi lưu lại dạng mới.
-- Ghi chú lưu nguồn ở trường `source` (`kind`, `name`, `url`), link gốc nằm ngay dưới tiêu đề nội dung.
+- Ghi chú tạo từ một tài liệu lưu nguồn ở trường `source` (`kind`, `name`, `url`), link gốc nằm ngay dưới tiêu đề nội dung.
 - Nhập từ link cần máy chạy backend có Internet. Nội dung tải về chỉ gửi cho Ollama trên máy.
 - Backend từ chối link trỏ về mạng nội bộ (`localhost`, IP LAN, tên miền trỏ về IP nội bộ, chuyển hướng về IP nội bộ).
   HTML được phân tích trong luồng riêng, quá 15 giây thì dừng.
@@ -285,8 +289,8 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 
 ## PDF nặng
 
-- File PDF lưu tạm xuống đĩa rồi được xử lý nền, mỗi lúc 1 file (tối đa 3 file chờ, quá thì
-  trả 429 `PDF_BUSY`). Frontend hiển thị thanh tiến độ và tự mở ghi chú khi xong.
+- File PDF lưu tạm xuống đĩa rồi được xử lý nền, mỗi lúc 1 file (tối đa 10 file đang chạy và chờ, quá thì
+  trả 429 `PDF_BUSY`). Frontend hiển thị thanh tiến độ của từng file.
 - Backend đọc chữ **toàn bộ** các trang theo lô 10 trang và nhường event loop, nên server vẫn trả lời request khác.
 - Chữ được cắt thành các phần ~12.000 ký tự theo thứ tự trang. AI rút ý chính từng phần; nếu nhiều hơn
   8 phần thì gộp vài phần liền nhau thành ý chính của từng "chương", rồi gộp các chương thành ý chính cả tài liệu.
@@ -300,7 +304,7 @@ Backend khởi động sau khi kết nối được MongoDB; lần gọi AI đ�
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 283 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lọc câu hỏi AI tạo hỏng, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
+cd BE && npm test        # 285 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lọc câu hỏi AI tạo hỏng, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

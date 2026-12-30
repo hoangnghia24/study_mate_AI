@@ -70,7 +70,7 @@ giới hạn 10 lần gọi AI mỗi phút. Giao diện báo đúng "Bạn gọi
 | 2 trang | 1 lần gọi AI, không gộp |
 | PDF ảnh scan, PDF có mật khẩu | Báo `PDF_NO_TEXT`, `PDF_UNREADABLE` |
 | File giả đuôi .pdf, file 111 MB | 400 "Chỉ hỗ trợ file PDF", 400 "File PDF tối đa 50 MB" |
-| Gửi 4 file cùng lúc | 3 file vào hàng đợi chạy lần lượt, file thứ 4 nhận 429 `PDF_BUSY` |
+| Gửi 11 file cùng lúc | 10 file vào hàng đợi chạy lần lượt, file thứ 11 nhận 429 `PDF_BUSY` |
 
 ## 5. Lỗi phát hiện và đã sửa trong lúc kiểm thử
 
