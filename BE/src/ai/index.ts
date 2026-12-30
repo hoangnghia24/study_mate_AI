@@ -5,6 +5,7 @@
 import { config } from "../config.js";
 import { mathRule, parseAiJson } from "../utils/mathText.js";
 import { cleanChoice } from "./choiceText.js";
+import { aiSignal, hasTurn, inAiTurn } from "./queue.js";
 import { locateQuote } from "./quote.js";
 import { avoidText, cleanTopic, type QuizFocus, topicListSchema, topicRule, topicSchema } from "./topics.js";
 
@@ -100,17 +101,28 @@ const keyPointsSchema = {
   required: ["title", "points"],
 };
 
-/** Gửi một request tới Ollama, đổi lỗi mạng / quá giờ / HTTP thành AiError. */
+/**
+ * Gửi một request tới Ollama, đổi lỗi mạng / quá giờ / HTTP thành AiError.
+ * Mọi lần gọi đều nằm trong một lượt của hàng đợi chung; nơi gọi chưa xếp hàng thì xếp ở đây, nên không bao giờ có hai lần gọi cùng lúc.
+ */
 async function ollamaPost(path: string, model: string, body: object, timeoutMs: number): Promise<unknown> {
+  if (!hasTurn()) return inAiTurn({ ownerId: "" }, () => ollamaPost(path, model, body, timeoutMs));
+  const turn = aiSignal()!;
+  turn.throwIfAborted();
+  // Tính giờ từ đây, tức là từ lúc tới lượt.
+  const signal = AbortSignal.any([turn, AbortSignal.timeout(timeoutMs)]);
   let response: Response;
+  let text: string;
   try {
     response = await fetch(new URL(path, config.ollamaBaseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
       body: JSON.stringify({ model, ...body }),
     });
+    text = await response.text();
   } catch (error) {
+    turn.throwIfAborted();
     if (error instanceof Error && error.name === "TimeoutError") {
       throw new AiError("AI_TIMEOUT", `Mô hình local không trả lời trong ${timeoutMs / 1000} giây.`);
     }
@@ -119,7 +131,12 @@ async function ollamaPost(path: string, model: string, body: object, timeoutMs: 
   if (!response.ok) {
     throw new AiError("AI_UNAVAILABLE", `Ollama trả về HTTP ${response.status}. Kiểm tra model ${model} đã tải chưa.`);
   }
-  return response.json();
+  aiSignal(); // vừa có kết quả: tính lại thời gian đứng yên
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new AiError("AI_INVALID_OUTPUT", "Ollama trả về dữ liệu không đọc được.");
+  }
 }
 
 export async function callOllama(

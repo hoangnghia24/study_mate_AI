@@ -20,7 +20,7 @@ export function useQuizCreator() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   // Tiến độ khi quiz được tạo ở nền.
-  const [job, setJob] = useState<QuizJob | null>(null);
+  const [job, setJob] = useState<Pick<QuizJob, "message" | "progress"> | null>(null);
 
   const create = useCallback(async (noteId: string, body: QuizRequest) => {
     setCreating(true);
@@ -29,7 +29,9 @@ export function useQuizCreator() {
     let unwatch = () => {};
     try {
       // Quiz ngắn một dạng câu trả về ngay; quiz lớn hoặc nhiều dạng trả về job chạy nền, cần hỏi tiến độ.
-      const res = await api<Quiz | QuizJob>(`/notes/${noteId}/quizzes`, { method: "POST", body, signal });
+      const res = await api<Quiz | QuizJob>(`/notes/${noteId}/quizzes`, {
+        method: "POST", body, signal, onWait: (message) => setJob({ message, progress: 0 }),
+      });
       let quizId = res.data.id;
       if ("status" in res.data) {
         let current: QuizJob = res.data;

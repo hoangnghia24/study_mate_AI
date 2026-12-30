@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { AiWait } from "@/components/AiWait";
 import { QuizProgress } from "@/components/QuizProgress";
 import { QuizTypePicker } from "@/components/QuizTypePicker";
 import { useToast } from "@/components/ToastProvider";
@@ -21,16 +22,18 @@ function NoteCard({ note, busy, onCreate, onClassified }: {
   const toast = useToast();
   const [picked, setPicked] = useState(() => new Set(note.topics.filter((t) => t.weak).map((t) => t.topic)));
   const [classifying, setClassifying] = useState(false);
+  const [wait, setWait] = useState("");
 
   async function classify() {
     setClassifying(true);
     try {
-      const res = await api<{ classified: number; remaining: number }>(`/review/topics/${note.noteId}/classify`, { method: "POST" });
+      const res = await api<{ classified: number; remaining: number }>(`/review/topics/${note.noteId}/classify`, { method: "POST", onWait: setWait });
       toast(`Đã xếp chủ đề cho ${res.data.classified} câu.`);
       onClassified();
     } catch (e) {
       toast(errorText(e), "error");
       setClassifying(false);
+      setWait("");
     }
   }
 
@@ -77,6 +80,7 @@ function NoteCard({ note, busy, onCreate, onClassified }: {
           </button>
         </p>
       )}
+      <AiWait message={wait} />
     </section>
   );
 }

@@ -96,7 +96,7 @@ SearXNG hoặc Tavily lỗi thì tự chuyển sang Wikipedia. `WEB_SEARCH=off` 
 - **Xem lại từng lần làm quiz**: bấm vào điểm trong lịch sử của ghi chú.
 - **Sửa, xóa, báo sai** câu hỏi (trang "Sửa câu hỏi") và thẻ ghi nhớ ("Xem và sửa" dưới bộ thẻ, tự thêm thẻ được).
   Câu bị báo sai không còn trong Ôn câu sai và Thi thử. Sửa đáp án không đổi điểm các lần đã làm.
-- **Việc nền**: nút ở đầu trang cho biết tiến độ đọc tài liệu và tạo quiz lớn, xong thì báo ở mọi trang.
+- **Việc nền**: nút ở đầu trang cho biết việc AI đang chạy và đang chờ, xong thì báo ở mọi trang (xem mục "Hàng đợi AI").
 - **Ôn thẻ theo lịch FSRS** (thư viện `ts-fsrs`): mỗi thẻ có lịch riêng, tính từ các lần người học tự đánh giá Quên/Khó/Được/Dễ,
   hẹn lại khi khả năng nhớ còn khoảng 90%, xa nhất một năm. Quên thì ôn lại ngay. Nút đánh giá ghi sẵn số ngày tới lần ôn sau.
   Tham số chung là bộ mặc định của FSRS. Thẻ đã ôn theo lịch cố định trước đây (1, 3, 7, 14, 30, 60 ngày) giữ ngày hẹn và
@@ -108,6 +108,18 @@ SearXNG hoặc Tavily lỗi thì tự chuyển sang Wikipedia. `WEB_SEARCH=off` 
 - **Nhập Word, PowerPoint, Excel, PDF ảnh scan, video YouTube và trang web** cùng chỗ với nhập PDF (xem mục "Nguồn tài liệu").
 - **Thùng rác**: ghi chú đã xóa giữ 30 ngày, khôi phục thì quiz, thẻ và hỏi đáp trở lại.
 - **Menu thu gọn** (☰) trên điện thoại.
+
+## Hàng đợi AI
+
+- **Mỗi lúc AI chỉ làm một việc trọn vẹn** (cả một quiz, cả một tài liệu, cả một lộ trình...), của mọi người dùng cộng lại. Việc gửi sau chờ
+  theo thứ tự, không bị từ chối và không ngắt việc đang chạy. Mỗi người có tối đa 20 việc đang chạy và chờ, quá thì trả 429 `AI_QUEUE_FULL`.
+- Hạn giờ của mỗi lần gọi AI chỉ tính từ lúc tới lượt, nên chờ lâu không làm việc bị báo quá giờ.
+- Nút việc nền ở đầu trang cho biết còn mấy việc phía trước. Bấm **Hủy** để bỏ việc đang chờ, hoặc dừng việc đang chạy cho việc kế tiếp chạy ngay.
+  Việc giữ lượt mà 10 phút không có tiến triển thì tự bị dừng.
+- Chấm câu trả lời ngắn được xếp lên đầu hàng chờ. Chờ và chấm quá 90 giây thì vẫn nộp được bài, câu chưa chấm để người học tự so đáp án.
+- Tóm tắt, thẻ, hỏi đáp, quiz ngắn: có kết quả trong 20 giây thì trả ngay; phải chờ thì API trả 202 `{"data": {"aiTask": {id, message, ahead}}}`,
+  hỏi tiếp ở `GET /jobs/tasks/:id` tới khi nhận được kết quả như bình thường.
+- Mã: `BE/src/ai/queue.ts` (hàng đợi), `BE/src/ai/aiTask.ts` (việc ngắn). Hàng đợi nằm trong RAM nên backend khởi động lại thì mất, và chỉ chạy một tiến trình backend.
 
 ## Dạng câu hỏi và phần yếu
 
@@ -255,7 +267,7 @@ Tìm kiếm `q` không phân biệt hoa thường và **không phân biệt dấ
 (gõ `mang may tinh` vẫn ra "Mạng máy tính"). Nội dung được tìm trên phần chữ (`contentText`), không tìm trong thẻ HTML;
 ghi chú cũ được backend tự điền `contentText` ở lần khởi động đầu tiên.
 
-Tiến trình nền (đọc tài liệu, quiz lớn, lộ trình ôn) chỉ nằm trong RAM: backend khởi động lại thì job mất và trả 404 `JOB_NOT_FOUND`, cần tạo lại.
+Việc trong hàng đợi AI (đọc tài liệu, quiz, lộ trình ôn, tóm tắt...) chỉ nằm trong RAM: backend khởi động lại thì job mất và trả 404 `JOB_NOT_FOUND`, cần tạo lại.
 
 Postman collection: `BE/postman/StudyMate.postman_collection.json` (import vào Postman rồi
 bấm Run; các id được tự lưu vào biến collection).
@@ -289,8 +301,7 @@ Rời trang thì AI vẫn đọc; mở lại từ nút việc nền trong vòng 
 
 ## PDF nặng
 
-- File PDF lưu tạm xuống đĩa rồi được xử lý nền, mỗi lúc 1 file (tối đa 10 file đang chạy và chờ, quá thì
-  trả 429 `PDF_BUSY`). Frontend hiển thị thanh tiến độ của từng file.
+- File PDF lưu tạm xuống đĩa rồi được xử lý nền, mỗi file là một việc trong hàng đợi AI chung. Frontend hiển thị thanh tiến độ của từng file.
 - Backend đọc chữ **toàn bộ** các trang theo lô 10 trang và nhường event loop, nên server vẫn trả lời request khác.
 - Chữ được cắt thành các phần ~12.000 ký tự theo thứ tự trang. AI rút ý chính từng phần; nếu nhiều hơn
   8 phần thì gộp vài phần liền nhau thành ý chính của từng "chương", rồi gộp các chương thành ý chính cả tài liệu.
@@ -304,7 +315,7 @@ Rời trang thì AI vẫn đọc; mở lại từ nút việc nền trong vòng 
 ## Kiểm tra
 
 ```sh
-cd BE && npm test        # 285 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lọc câu hỏi AI tạo hỏng, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu
+cd BE && npm test        # 294 test: API F1–F5, đăng nhập/phân quyền, bảo mật tài khoản, chia sẻ, admin, tài liệu dài, validator AI, lọc câu hỏi AI tạo hỏng, lỗi đã sửa, tính năng v1.4, nguồn tài liệu, công thức toán, câu trích nguồn, lộ trình ôn, dạng câu hỏi, phần yếu, hàng đợi AI
 cd BE && npm run build
 cd FE && npm run lint && npm run build
 ```

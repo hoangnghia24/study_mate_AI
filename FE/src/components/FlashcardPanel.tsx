@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, errorText, FlashcardDeck } from "@/lib/api";
+import { AiWait } from "./AiWait";
 
 /** Ô "Thẻ ghi nhớ" ở trang chi tiết ghi chú: tạo bộ thẻ bằng AI và mở trang ôn thẻ. */
 export function FlashcardPanel({ noteId }: { noteId: string }) {
   const [deck, setDeck] = useState<FlashcardDeck | null | undefined>(undefined);
   const [count, setCount] = useState(10);
   const [creating, setCreating] = useState(false);
+  const [wait, setWait] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -20,12 +22,13 @@ export function FlashcardPanel({ noteId }: { noteId: string }) {
     setCreating(true);
     setError("");
     try {
-      const res = await api<FlashcardDeck>(`/notes/${noteId}/flashcards`, { method: "POST", body: { count } });
+      const res = await api<FlashcardDeck>(`/notes/${noteId}/flashcards`, { method: "POST", body: { count }, onWait: setWait });
       setDeck(res.data);
     } catch (e) {
       setError(errorText(e));
     } finally {
       setCreating(false);
+      setWait("");
     }
   }
 
@@ -60,10 +63,11 @@ export function FlashcardPanel({ noteId }: { noteId: string }) {
             {[5, 10, 15, 20].map((n) => <option key={n} value={n}>{n} thẻ</option>)}
           </select>
           <button onClick={create} disabled={creating} className={`${deck ? "btn-outline" : "btn-ai"} flex-1`}>
-            {creating ? "AI đang tạo thẻ..." : deck ? "↻ Tạo bộ mới" : "✨ Tạo thẻ ghi nhớ"}
+            {creating ? wait ? "Đang chờ AI..." : "AI đang tạo thẻ..." : deck ? "↻ Tạo bộ mới" : "✨ Tạo thẻ ghi nhớ"}
           </button>
         </div>
       )}
+      <AiWait message={wait} />
       {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-danger">{error}</p>}
     </section>
   );

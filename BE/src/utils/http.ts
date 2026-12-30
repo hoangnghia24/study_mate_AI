@@ -17,7 +17,7 @@ export const notFound = (resource: string) =>
 
 /** Tiến trình nền chỉ nằm trong RAM: server khởi động lại (hoặc quá 1 giờ) thì không còn. */
 export const jobNotFound = () =>
-  new ApiError(404, "JOB_NOT_FOUND", "Tiến trình đã bị gián đoạn (máy chủ vừa khởi động lại). Hãy tạo lại.");
+  new ApiError(404, "JOB_NOT_FOUND", "Việc này đã bị hủy, hoặc bị gián đoạn vì máy chủ khởi động lại. Hãy tạo lại.");
 
 export const validationError = (details: Record<string, string>) =>
   new ApiError(400, "VALIDATION_ERROR", "Dữ liệu không hợp lệ.", details);
