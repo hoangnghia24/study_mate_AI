@@ -359,7 +359,8 @@ lệnh đó xóa dữ liệu và tạo tài khoản có mật khẩu công khai.
 
 Cài một lần (không cần sudo): `./deploy/install-auto-update.sh`. Từ đó laptop xem nhánh `main` mỗi 3 phút. Có commit mới thì build,
 đợi AI làm xong mọi việc đang chạy và đang chờ (tối đa 2 giờ, quá thì để lần sau), rồi mới khởi động lại. Build lỗi thì bản cũ
-chạy tiếp; bản mới không chạy được thì tự quay lại bản cũ. Một commit lỗi được thử tối đa 3 lần. Dữ liệu và tài khoản giữ nguyên.
+chạy tiếp và commit đó được thử tối đa 3 lần. Bản mới không chạy được thì tự quay lại bản cũ (web gián đoạn tối đa vài phút) và
+chờ commit kế tiếp. Dữ liệu và tài khoản giữ nguyên.
 
 Bản chạy thật nằm trong `.deploy/`, tách khỏi code đang sửa ở thư mục dự án, nên thay đổi chưa commit không bị ghi đè và cũng
 không lên web cho tới khi vào `main`. Khi đã cài thì không chạy `docker compose up` ở thư mục gốc nữa. Ổ đĩa còn dưới 5 GB thì bộ

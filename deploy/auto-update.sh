@@ -16,7 +16,6 @@ main() {
 
   log() { echo "$(date '+%F %T') $*" | tee -a "$dir/update.log"; }
   compose() { local src=$1; shift; docker compose -p "$project" --project-directory "$src" -f "$src/compose.yaml" -f "$src/compose.server.yaml" "$@"; }
-  image() { docker image inspect -f '{{.Id}}' "$project-$1:latest" 2>/dev/null; }
   # File bí mật và ảnh của người dùng ở thư mục dự án, bản sao chỉ trỏ tới.
   link_data() { ln -sfn "$root/BE/.env" "$1/BE/.env"; ln -sfn "$root/BE/uploads" "$1/BE/uploads"; }
   healthy() {
@@ -59,12 +58,10 @@ main() {
   log "Có bản mới: $(git -C "$dir/repo.git" log -1 --format='%h %s' "$new"). Đang build..."
   rm -rf "$dir/next" && mkdir "$dir/next" && git -C "$dir/repo.git" archive "$new" | tar x -C "$dir/next" || fail "Không giải nén được code mới"
   link_data "$dir/next"
-  local old_api old_web
-  old_api=$(image api); old_web=$(image web)
-  restore_images() {
-    [ -n "$old_api" ] && docker tag "$old_api" "$project-api:latest"
-    [ -n "$old_web" ] && docker tag "$old_web" "$project-web:latest"
-  }
+  # Giữ image đang chạy dưới tên :previous. Không có tên thì Docker xóa nó ngay khi build đè lên :latest.
+  local name
+  for name in api web; do docker tag "$project-$name:latest" "$project-$name:previous" 2>/dev/null; done
+  restore_images() { for name in api web; do docker tag "$project-$name:previous" "$project-$name:latest"; done; }
   if ! compose "$dir/next" build api web > "$dir/build.log" 2>&1; then
     restore_images
     fail "Build lỗi, bản cũ vẫn chạy"
@@ -83,9 +80,6 @@ main() {
   mv "$dir/next" "$dir/src"
   if start "$proxy" && healthy; then
     echo "$new" > "$dir/deployed"; rm -f "$dir/failed"
-    # Chỉ xóa image cũ của dự án này.
-    [ "$old_api" != "$(image api)" ] && docker image rm "$old_api" > /dev/null 2>&1
-    [ "$old_web" != "$(image web)" ] && docker image rm "$old_web" > /dev/null 2>&1
     # Bộ tự cập nhật cũng cập nhật theo.
     if bash -n "$dir/src/deploy/auto-update.sh" 2>/dev/null; then
       install -m 755 "$dir/src/deploy/auto-update.sh" "$dir/auto-update.sh.new" && mv "$dir/auto-update.sh.new" "$dir/auto-update.sh"
@@ -97,6 +91,8 @@ main() {
   docker logs --tail 40 "$project-api-1" >> "$dir/build.log" 2>&1
   restore_images
   if [ -d "$dir/prev" ]; then rm -rf "$dir/src"; mv "$dir/prev" "$dir/src"; fi
+  # Thử lại chỉ làm web gián đoạn thêm, nên commit này bị bỏ qua cho tới khi có commit mới.
+  tries=$((max_tries - 1))
   start "$proxy"; healthy && fail "Bản mới không chạy được, đã quay lại bản cũ"
   fail "Bản mới không chạy được và bản cũ cũng chưa trả lời, cần xem ngay"
 }
